@@ -1,10 +1,43 @@
 import SwiftUI
 
 /// F5 · Authentication & Profile Settings — Hadi Abbas
-/// Starting screen for this feature. Replace the placeholder with your real screen.
+/// The Profile tab. Explorers see two sections: Profile and Hobby Log (F4, Mohamed).
+/// Providers, hosts and admins only see Profile.
 struct ProfileHomeView: View {
+    enum Section: String, CaseIterable {
+        case profile = "Profile"
+        case hobbyLog = "Hobby Log"
+    }
+
+    @Environment(SessionStore.self) private var session
+    @State private var section: Section = .profile
+
+    private var showsHobbyLog: Bool {
+        session.currentUser?.role == .explorer
+    }
+
     var body: some View {
-        TabPlaceholder(title: "Profile", systemImage: "person.crop.circle")
+        NavigationStack {
+            VStack(spacing: 0) {
+                if showsHobbyLog {
+                    Picker("Section", selection: $section) {
+                        ForEach(Section.allCases, id: \.self) { Text($0.rawValue) }
+                    }
+                    .pickerStyle(.segmented)
+                    .padding(.horizontal, PHSpacing.l)
+                    .padding(.vertical, PHSpacing.s)
+                }
+
+                if showsHobbyLog && section == .hobbyLog {
+                    HobbyLogHomeView()      // F4 — Mohamed
+                } else {
+                    // F5 — Hadi: replace with the real profile screen
+                    PlaceholderContent(systemImage: "person.crop.circle")
+                }
+            }
+            .phScreenBackground()
+            .navigationTitle(showsHobbyLog ? section.rawValue : "Account")
+        }
     }
 }
 

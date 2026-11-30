@@ -21,9 +21,8 @@ struct ExplorerTabs: View {
         TabView {
             Tab("Discover", systemImage: "safari") { DiscoveryHomeView() }
             Tab("Map", systemImage: "map") { TabPlaceholder(title: "Map", systemImage: "map") }
-            Tab("Log", systemImage: "book.closed") { HobbyLogHomeView() }
             Tab("Feed", systemImage: "person.2") { SocialHomeView() }
-            Tab("Profile", systemImage: "person.crop.circle") { ProfileHomeView() }
+            Tab("Profile", systemImage: "person.crop.circle") { ProfileHomeView() }   // includes Hobby Log
         }
         .tint(.phBrand)
     }

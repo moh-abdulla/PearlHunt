@@ -1,14 +1,15 @@
 import SwiftUI
 
 /// F4 · Hobby Log & Achievement Badges — Mohamed Abdulla
-/// Starting screen for this feature. Replace the placeholder with your real screen.
+/// Shown inside the Profile tab (explorers only), under the "Hobby Log" section.
+/// Don't add a NavigationStack here — Profile already provides one.
 struct HobbyLogHomeView: View {
     var body: some View {
-        TabPlaceholder(title: "Hobby Log", systemImage: "book.closed")
+        PlaceholderContent(systemImage: "book.closed")
     }
 }
 
 #Preview {
-    HobbyLogHomeView()
+    NavigationStack { HobbyLogHomeView() }
         .environment(SessionStore())
 }
