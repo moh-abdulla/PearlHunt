@@ -1,0 +1,259 @@
+
+import SwiftUI
+
+struct ReplyToReviewView: View {
+
+    @Environment(\.dismiss) private var dismiss
+
+    let review: F7Review
+    let viewModel: ReviewsViewModel
+    let onPosted: () -> Void
+
+    @State private var reply: String
+    @State private var showValidation = false
+
+    init(
+        review: F7Review,
+        viewModel: ReviewsViewModel,
+        onPosted: @escaping () -> Void
+    ) {
+
+        self.review = review
+        self.viewModel = viewModel
+        self.onPosted = onPosted
+
+        _reply = State(
+            initialValue: review.providerReply ?? ""
+        )
+    }
+
+    var body: some View {
+
+        VStack(spacing: 0) {
+
+            F7Header(
+                title: "Reply to review",
+                onBack: {
+                    dismiss()
+                }
+            )
+
+            ScrollView {
+
+                VStack(
+                    alignment: .leading,
+                    spacing: 14
+                ) {
+
+                    originalReview
+
+                    replyField
+
+                    informationCard
+                }
+                .padding(.horizontal, PHSpacing.l)
+                .padding(.top, 6)
+                .padding(.bottom, PHSpacing.l)
+            }
+            .scrollIndicators(.hidden)
+
+            bottomBar
+        }
+        .phScreenBackground()
+        .alert(
+            "Unable to post reply",
+            isPresented: $showValidation
+        ) {
+
+            Button("OK", role: .cancel) {}
+
+        } message: {
+
+            Text(
+                "Enter a reply of up to 300 characters."
+            )
+        }
+    }
+
+    // MARK: - Original Review
+
+    private var originalReview: some View {
+
+        VStack(alignment: .leading, spacing: 8) {
+
+            HStack {
+
+                F7ReviewerInfo(
+                    review: review,
+                    showDate: false,
+                    starSize: 14
+                )
+
+                Text(review.date)
+                    .font(.phCaption)
+                    .foregroundStyle(Color.phInk2)
+            }
+
+            Text(review.comment)
+                .font(.phCallout)
+                .foregroundStyle(Color.phInk2)
+        }
+        .frame(
+            maxWidth: .infinity,
+            alignment: .leading
+        )
+        .phCard(padding: 14)
+    }
+
+    // MARK: - Reply Input Field
+
+    private var replyField: some View {
+
+        VStack(alignment: .leading, spacing: 6) {
+
+            Text("Your public reply")
+                .font(.phCaption)
+                .foregroundStyle(Color.phInk2)
+
+            ZStack(alignment: .topLeading) {
+
+                TextEditor(text: $reply)
+                    .font(.phBody)
+                    .foregroundStyle(Color.phInk)
+                    .scrollContentBackground(.hidden)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 4)
+                    .onChange(of: reply) { _, value in
+
+                        if value.count > viewModel.replyLimit {
+
+                            reply = String(
+                                value.prefix(
+                                    viewModel.replyLimit
+                                )
+                            )
+                        }
+                    }
+
+                if reply.isEmpty {
+
+                    Text("Write your reply...")
+                        .font(.phBody)
+                        .foregroundStyle(Color.phInk3)
+                        .padding(.horizontal, 14)
+                        .padding(.top, 12)
+                        .allowsHitTesting(false)
+                }
+            }
+            .frame(height: 120)
+            .background(
+                Color.phSurface,
+                in: RoundedRectangle(cornerRadius: 12)
+            )
+            .overlay {
+
+                RoundedRectangle(cornerRadius: 12)
+                    .strokeBorder(
+                        Color.phInk,
+                        lineWidth: 2
+                    )
+            }
+
+            Text(
+                "\(reply.count) / \(viewModel.replyLimit)"
+            )
+            .font(.phFootnote)
+            .foregroundStyle(Color.phInk2)
+            .frame(
+                maxWidth: .infinity,
+                alignment: .trailing
+            )
+        }
+    }
+
+    // MARK: - Information Card
+
+    private var informationCard: some View {
+
+        HStack(alignment: .top, spacing: 10) {
+
+            F7Icon(
+                name: "F7Info",
+                size: 16,
+                color: .phInk2
+            )
+
+            Text(
+                "Replies are public and appear under the review. You can reply once and edit later."
+            )
+            .font(.phFootnote)
+            .foregroundStyle(Color.phInk2)
+        }
+        .frame(
+            maxWidth: .infinity,
+            alignment: .leading
+        )
+        .padding(14)
+        .background(
+            Color.phSand,
+            in: RoundedRectangle(cornerRadius: 18)
+        )
+        .overlay {
+
+            RoundedRectangle(cornerRadius: 18)
+                .strokeBorder(
+                    Color.phLine,
+                    style: StrokeStyle(
+                        lineWidth: 1,
+                        dash: [5, 4]
+                    )
+                )
+        }
+    }
+
+    // MARK: - Bottom Bar
+
+    private var bottomBar: some View {
+
+        VStack(spacing: 0) {
+
+            Rectangle()
+                .fill(Color.phLine)
+                .frame(height: 1)
+
+            PHButton("Post reply") {
+
+                let success = viewModel.postReply(
+                    reviewID: review.id,
+                    reply: reply
+                )
+
+                if success {
+
+                    onPosted()
+                    dismiss()
+
+                } else {
+
+                    showValidation = true
+                }
+            }
+            .padding(.horizontal, PHSpacing.l)
+            .padding(.vertical, 14)
+        }
+        .background(
+            Color.phSurface.ignoresSafeArea(
+                edges: .bottom
+            )
+        )
+    }
+}
+
+#Preview {
+
+    ReplyToReviewView(
+        review: F7Review.sampleReviews[1],
+        viewModel: ReviewsViewModel(),
+        onPosted: {}
+    )
+}
