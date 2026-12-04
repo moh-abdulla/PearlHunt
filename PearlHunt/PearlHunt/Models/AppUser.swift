@@ -1,15 +1,12 @@
 import Foundation
 import FirebaseFirestore
 
-/// A PearlHunt account. Stored in Firestore at `users/{uid}`.
-/// Named `AppUser` so it doesn't clash with Firebase's own `User` type.
-/// Only the fields every feature needs are here — add your own fields when your feature needs them.
-nonisolated struct AppUser: Identifiable, Codable, Hashable {
-    @DocumentID var id: String?          // the Firebase Auth uid
+struct AppUser: Identifiable, Codable, Hashable {
+    @DocumentID var id: String?
     var fullName: String
     var email: String
     var role: UserRole
-    var photoURL: String?               // Cloudinary URL
+    var photoURL: String?
     var createdAt: Date
 
     var initials: String {

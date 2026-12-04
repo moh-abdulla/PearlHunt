@@ -1,8 +1,6 @@
 import Foundation
 
-/// The four kinds of PearlHunt accounts. Stored in Firestore as the raw string.
-/// The role decides which tab bar the user sees.
-nonisolated enum UserRole: String, Codable, CaseIterable, Identifiable {
+enum UserRole: String, Codable, CaseIterable, Identifiable {
     case explorer
     case provider
     case host
