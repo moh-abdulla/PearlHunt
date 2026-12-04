@@ -1,11 +1,10 @@
-
 import SwiftUI
 
 struct ReplyToReviewView: View {
 
     @Environment(\.dismiss) private var dismiss
 
-    let review: F7Review
+    let review: Review
     let viewModel: ReviewsViewModel
     let onPosted: () -> Void
 
@@ -13,7 +12,7 @@ struct ReplyToReviewView: View {
     @State private var showValidation = false
 
     init(
-        review: F7Review,
+        review: Review,
         viewModel: ReviewsViewModel,
         onPosted: @escaping () -> Void
     ) {
@@ -31,9 +30,10 @@ struct ReplyToReviewView: View {
 
         VStack(spacing: 0) {
 
-            F7Header(
+            ReviewHeader(
                 title: "Reply to review",
                 onBack: {
+
                     dismiss()
                 }
             )
@@ -51,9 +51,9 @@ struct ReplyToReviewView: View {
 
                     informationCard
                 }
-                .padding(.horizontal, PHSpacing.l)
+                .padding(.horizontal, 20)
                 .padding(.top, 6)
-                .padding(.bottom, PHSpacing.l)
+                .padding(.bottom, 20)
             }
             .scrollIndicators(.hidden)
 
@@ -83,49 +83,65 @@ struct ReplyToReviewView: View {
 
             HStack {
 
-                F7ReviewerInfo(
+                ReviewReviewerInfo(
                     review: review,
                     showDate: false,
                     starSize: 14
                 )
 
-                Text(review.date)
-                    .font(.phCaption)
+                Text("2 days ago")
+                    .font(.system(
+                        size: 12,
+                        weight: .medium,
+                        design: .rounded
+                    ))
                     .foregroundStyle(Color.phInk2)
             }
 
             Text(review.comment)
-                .font(.phCallout)
+                .font(.system(
+                    size: 15,
+                    weight: .medium,
+                    design: .rounded
+                ))
                 .foregroundStyle(Color.phInk2)
         }
         .frame(
             maxWidth: .infinity,
             alignment: .leading
         )
-        .phCard(padding: 14)
+        .reviewCardStyle()
     }
 
-    // MARK: - Reply Input Field
+    // MARK: - Reply Input
 
     private var replyField: some View {
 
         VStack(alignment: .leading, spacing: 6) {
 
             Text("Your public reply")
-                .font(.phCaption)
+                .font(.system(
+                    size: 12,
+                    weight: .medium,
+                    design: .rounded
+                ))
                 .foregroundStyle(Color.phInk2)
 
             ZStack(alignment: .topLeading) {
 
                 TextEditor(text: $reply)
-                    .font(.phBody)
+                    .font(.system(
+                        size: 16,
+                        design: .rounded
+                    ))
                     .foregroundStyle(Color.phInk)
                     .scrollContentBackground(.hidden)
                     .padding(.horizontal, 9)
                     .padding(.vertical, 4)
                     .onChange(of: reply) { _, value in
 
-                        if value.count > viewModel.replyLimit {
+                        if value.count >
+                            viewModel.replyLimit {
 
                             reply = String(
                                 value.prefix(
@@ -138,7 +154,10 @@ struct ReplyToReviewView: View {
                 if reply.isEmpty {
 
                     Text("Write your reply...")
-                        .font(.phBody)
+                        .font(.system(
+                            size: 16,
+                            design: .rounded
+                        ))
                         .foregroundStyle(Color.phInk3)
                         .padding(.horizontal, 14)
                         .padding(.top, 12)
@@ -162,7 +181,10 @@ struct ReplyToReviewView: View {
             Text(
                 "\(reply.count) / \(viewModel.replyLimit)"
             )
-            .font(.phFootnote)
+            .font(.system(
+                size: 13,
+                design: .rounded
+            ))
             .foregroundStyle(Color.phInk2)
             .frame(
                 maxWidth: .infinity,
@@ -177,8 +199,8 @@ struct ReplyToReviewView: View {
 
         HStack(alignment: .top, spacing: 10) {
 
-            F7Icon(
-                name: "F7Info",
+            ReviewIcon(
+                name: "ReviewInfo",
                 size: 16,
                 color: .phInk2
             )
@@ -186,7 +208,10 @@ struct ReplyToReviewView: View {
             Text(
                 "Replies are public and appear under the review. You can reply once and edit later."
             )
-            .font(.phFootnote)
+            .font(.system(
+                size: 13,
+                design: .rounded
+            ))
             .foregroundStyle(Color.phInk2)
         }
         .frame(
@@ -238,8 +263,8 @@ struct ReplyToReviewView: View {
                     showValidation = true
                 }
             }
-            .padding(.horizontal, PHSpacing.l)
-            .padding(.vertical, 14)
+            .padding(.horizontal, 20)
+            .padding(.top, 14)
         }
         .background(
             Color.phSurface.ignoresSafeArea(
@@ -252,7 +277,7 @@ struct ReplyToReviewView: View {
 #Preview {
 
     ReplyToReviewView(
-        review: F7Review.sampleReviews[1],
+        review: Review.sampleReviews[1],
         viewModel: ReviewsViewModel(),
         onPosted: {}
     )

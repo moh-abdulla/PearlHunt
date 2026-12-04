@@ -1,4 +1,3 @@
-
 import Foundation
 import Observation
 
@@ -6,9 +5,9 @@ import Observation
 @Observable
 final class ReviewsViewModel {
 
-    private(set) var reviews = F7Review.sampleReviews
+    private(set) var reviews = Review.sampleReviews
 
-    var selectedFilter: F7ReviewFilter = .all
+    var selectedFilter: ReviewFilter = .all
 
     let activityName = "Pottery for Beginners"
     let providerName = "Clay Studio Bahrain"
@@ -17,7 +16,7 @@ final class ReviewsViewModel {
     let reviewCount = 32
     let replyLimit = 300
 
-    var filteredReviews: [F7Review] {
+    var filteredReviews: [Review] {
 
         switch selectedFilter {
 
@@ -36,7 +35,7 @@ final class ReviewsViewModel {
         }
     }
 
-    func review(withID id: UUID) -> F7Review? {
+    func review(withID id: UUID) -> Review? {
 
         reviews.first {
             $0.id == id
@@ -69,7 +68,8 @@ final class ReviewsViewModel {
             return false
         }
 
-        guard reviews[index].canReply else {
+        guard reviews[index].canReply,
+              reviews[index].reportReason == nil else {
             return false
         }
 
@@ -77,6 +77,27 @@ final class ReviewsViewModel {
             reply.trimmingCharacters(
                 in: .whitespacesAndNewlines
             )
+
+        return true
+    }
+
+    @discardableResult
+    func submitReport(
+        reviewID: UUID,
+        reason: ReviewReportReason
+    ) -> Bool {
+
+        guard let index = reviews.firstIndex(
+            where: { $0.id == reviewID }
+        ) else {
+            return false
+        }
+
+        guard reviews[index].reportReason == nil else {
+            return false
+        }
+
+        reviews[index].reportReason = reason
 
         return true
     }

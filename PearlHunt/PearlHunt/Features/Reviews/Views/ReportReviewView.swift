@@ -1,0 +1,228 @@
+
+import SwiftUI
+
+struct ReportReviewView: View {
+
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var reason: ReviewReportReason =
+        .offensiveOrAbusive
+
+    @State private var showError = false
+
+    let onSubmit: (ReviewReportReason) -> Bool
+
+    var body: some View {
+
+        ZStack(alignment: .bottom) {
+
+            Color(
+                hex: 0x1E1A18,
+                opacity: 0.45
+            )
+            .ignoresSafeArea()
+            .onTapGesture {
+                dismiss()
+            }
+            .accessibilityLabel("Close report")
+
+            VStack(alignment: .leading, spacing: 14) {
+
+                Capsule()
+                    .fill(Color.phLine)
+                    .frame(width: 40, height: 5)
+                    .frame(maxWidth: .infinity)
+
+                Text("Report this review")
+                    .font(.system(
+                        size: 20,
+                        weight: .semibold,
+                        design: .rounded
+                    ))
+                    .foregroundStyle(Color.phInk)
+
+                Text(
+                    "Why is it inappropriate? Your report goes to the PearlHunt admins."
+                )
+                .font(.system(
+                    size: 14,
+                    design: .rounded
+                ))
+                .foregroundStyle(Color.phInk2)
+                .fixedSize(
+                    horizontal: false,
+                    vertical: true
+                )
+
+                ForEach(
+                    ReviewReportReason.allCases,
+                    id: \.self
+                ) { item in
+
+                    reasonRow(item)
+                }
+
+                PHButton("Submit report") {
+
+                    if onSubmit(reason) {
+
+                        dismiss()
+
+                    } else {
+
+                        showError = true
+                    }
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 10)
+            .padding(.bottom, 4)
+            .frame(
+                maxWidth: .infinity,
+                alignment: .leading
+            )
+            .background {
+
+                UnevenRoundedRectangle(
+                    topLeadingRadius: 28,
+                    topTrailingRadius: 28
+                )
+                .fill(Color.phSurface)
+                .ignoresSafeArea(edges: .bottom)
+            }
+        }
+        .frame(
+            maxWidth: .infinity,
+            maxHeight: .infinity,
+            alignment: .bottom
+        )
+        .presentationBackground(.clear)
+        .alert(
+            "Unable to submit report",
+            isPresented: $showError
+        ) {
+
+            Button("OK", role: .cancel) {}
+        }
+    }
+
+    private func reasonRow(
+        _ item: ReviewReportReason
+    ) -> some View {
+
+        Button {
+
+            reason = item
+
+        } label: {
+
+            HStack(spacing: 12) {
+
+                Circle()
+                    .fill(Color.phSurface)
+                    .overlay {
+
+                        Circle()
+                            .strokeBorder(
+                                reason == item
+                                ? Color.phBrand
+                                : Color.phInk3,
+                                lineWidth:
+                                    reason == item
+                                    ? 7
+                                    : 1.5
+                            )
+                    }
+                    .frame(width: 24, height: 24)
+
+                Text(item.rawValue)
+                    .font(.system(
+                        size: 16,
+                        design: .rounded
+                    ))
+                    .foregroundStyle(Color.phInk)
+
+                Spacer(minLength: 0)
+            }
+            .padding(.vertical, 8)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(
+            reason == item ? .isSelected : []
+        )
+    }
+}
+
+// MARK: - Review Moderation Notice
+
+struct ReviewModerationNotice: View {
+
+    var body: some View {
+
+        HStack(alignment: .top, spacing: 12) {
+
+            ReviewIcon(
+                name: "ReviewShield",
+                size: 14,
+                color: .phInk2
+            )
+            .frame(width: 36, height: 36)
+            .background(
+                Color.phSurface,
+                in: Circle()
+            )
+
+            VStack(alignment: .leading, spacing: 2) {
+
+                Text("Hidden while under review")
+                    .font(.system(
+                        size: 15,
+                        weight: .medium,
+                        design: .rounded
+                    ))
+                    .foregroundStyle(Color.phInk)
+
+                Text(
+                    "This review was reported and is being checked by our team."
+                )
+                .font(.system(
+                    size: 13,
+                    design: .rounded
+                ))
+                .foregroundStyle(Color.phInk2)
+                .fixedSize(
+                    horizontal: false,
+                    vertical: true
+                )
+            }
+            .frame(
+                maxWidth: .infinity,
+                alignment: .leading
+            )
+        }
+        .padding(14)
+        .background(
+            Color.phSand,
+            in: RoundedRectangle(cornerRadius: 18)
+        )
+        .overlay {
+
+            RoundedRectangle(cornerRadius: 18)
+                .strokeBorder(
+                    Color.phInk3,
+                    style: StrokeStyle(
+                        lineWidth: 1,
+                        dash: [6, 4]
+                    )
+                )
+        }
+    }
+}
+
+#Preview {
+
+    ReportReviewView { _ in
+        true
+    }
+}

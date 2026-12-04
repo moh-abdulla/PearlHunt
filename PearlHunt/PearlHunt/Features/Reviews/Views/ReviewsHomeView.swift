@@ -1,22 +1,32 @@
 import SwiftUI
 
-// F7 - Reviews, Ratings & Content Reporting
-
 struct ReviewsHomeView: View {
 
     @State private var viewModel = ReviewsViewModel()
 
-    @State private var replyTarget: F7Review?
+    @State private var replyTarget: Review?
+    @State private var reportTarget: Review?
+
     @State private var postedReviewID: UUID?
-    @State private var showToast = false
-    @State private var toastToken = UUID()
+
+    @State private var toastMessage: String?
+    @State private var toastID = UUID()
+
+    let onOpenListing: (() -> Void)?
+
+    init(onOpenListing: (() -> Void)? = nil) {
+
+        self.onOpenListing = onOpenListing
+    }
 
     var body: some View {
 
         VStack(spacing: 0) {
 
             if let id = postedReviewID,
-               let review = viewModel.review(withID: id) {
+               let review = viewModel.review(
+                   withID: id
+               ) {
 
                 postedReviewScreen(review)
 
@@ -26,7 +36,13 @@ struct ReviewsHomeView: View {
             }
         }
         .phScreenBackground()
-        .fullScreenCover(item: $replyTarget) { review in
+        .toolbar(.visible, for: .tabBar)
+
+        // Reply Screen
+
+        .fullScreenCover(
+            item: $replyTarget
+        ) { review in
 
             ReplyToReviewView(
                 review: review,
@@ -34,41 +50,82 @@ struct ReviewsHomeView: View {
                 onPosted: {
 
                     postedReviewID = review.id
-                    showToast = true
-                    toastToken = UUID()
+
+                    // Prototype confirmation text.
+                    showToast(
+                        "Reply posted. Noor will get a notification."
+                    )
                 }
             )
         }
-        .overlay(alignment: .bottom) {
 
-            if showToast {
+        // Report Screen
 
-                successToast
-                    .padding(.horizontal, PHSpacing.m)
-                    .padding(.bottom, PHSpacing.xl)
+        .fullScreenCover(
+            item: $reportTarget
+        ) { review in
+
+            ReportReviewView { reason in
+
+                let success = viewModel.submitReport(
+                    reviewID: review.id,
+                    reason: reason
+                )
+
+                if success {
+
+                    // Prototype confirmation text.
+                    showToast(
+                        "Thanks — we’ve sent your report to an admin."
+                    )
+                }
+
+                return success
             }
         }
-        .task(id: toastToken) {
 
-            guard showToast else { return }
+        // Confirmation Toast
+
+        .overlay(alignment: .bottom) {
+
+            if let toastMessage {
+
+                confirmationToast(toastMessage)
+                    .padding(.horizontal, 16)
+                    .padding(
+                        .bottom,
+                        postedReviewID == nil ? 12 : 56
+                    )
+                    .onTapGesture {
+
+                        self.toastMessage = nil
+                    }
+            }
+        }
+        .task(id: toastID) {
+
+            guard toastMessage != nil else {
+                return
+            }
 
             try? await Task.sleep(
                 for: .seconds(4)
             )
 
             if !Task.isCancelled {
-                showToast = false
+
+                toastMessage = nil
             }
         }
     }
 
-    // MARK: - Main Reviews Screen
+    // MARK: - Provider Reviews
 
     private var providerReviewsScreen: some View {
 
         VStack(spacing: 0) {
 
-            F7Header(
+            ReviewHeader(
                 title: "Reviews",
                 isProvider: true
             )
@@ -80,7 +137,18 @@ struct ReviewsHomeView: View {
                     spacing: 14
                 ) {
 
-                    listingRatingCard
+                    if let onOpenListing {
+
+                        Button(action: onOpenListing) {
+
+                            listingRatingCard
+                        }
+                        .buttonStyle(.plain)
+
+                    } else {
+
+                        listingRatingCard
+                    }
 
                     filterSection
 
@@ -88,12 +156,19 @@ struct ReviewsHomeView: View {
                         viewModel.filteredReviews
                     ) { review in
 
-                        reviewCard(review)
+                        if review.reportReason != nil {
+
+                            ReviewModerationNotice()
+
+                        } else {
+
+                            reviewCard(review)
+                        }
                     }
                 }
-                .padding(.horizontal, PHSpacing.l)
+                .padding(.horizontal, 20)
                 .padding(.top, 6)
-                .padding(.bottom, PHSpacing.l)
+                .padding(.bottom, 20)
             }
             .scrollIndicators(.hidden)
         }
@@ -105,18 +180,26 @@ struct ReviewsHomeView: View {
 
         HStack(spacing: 14) {
 
-            F7PotteryThumbnail()
+            ReviewPotteryThumbnail()
 
             VStack(alignment: .leading, spacing: 2) {
 
                 Text(viewModel.activityName)
-                    .font(.phCallout)
+                    .font(.system(
+                        size: 15,
+                        weight: .medium,
+                        design: .rounded
+                    ))
                     .foregroundStyle(Color.phInk)
 
-                F7Stars(rating: 5)
+                ReviewStars(rating: 5)
 
                 Text("\(viewModel.reviewCount) reviews")
-                    .font(.phCaption)
+                    .font(.system(
+                        size: 12,
+                        weight: .medium,
+                        design: .rounded
+                    ))
                     .foregroundStyle(Color.phInk2)
             }
 
@@ -128,10 +211,14 @@ struct ReviewsHomeView: View {
                     viewModel.averageRating
                 )
             )
-            .font(.phDisplay)
+            .font(.system(
+                size: 30,
+                weight: .bold,
+                design: .rounded
+            ))
             .foregroundStyle(Color.phInk)
         }
-        .phCard(padding: 14)
+        .reviewCardStyle()
     }
 
     // MARK: - Filters
@@ -146,12 +233,12 @@ struct ReviewsHomeView: View {
             HStack(spacing: 8) {
 
                 ForEach(
-                    F7ReviewFilter.allCases,
+                    ReviewFilter.allCases,
                     id: \.self
                 ) { filter in
 
-                    ChipView(
-                        filter.rawValue,
+                    ReviewFilterChip(
+                        title: filter.rawValue,
                         isSelected:
                             viewModel.selectedFilter == filter
                     ) {
@@ -166,41 +253,63 @@ struct ReviewsHomeView: View {
     // MARK: - Review Card
 
     private func reviewCard(
-        _ review: F7Review
+        _ review: Review
     ) -> some View {
 
         VStack(alignment: .leading, spacing: 8) {
 
             HStack(spacing: 0) {
 
-                F7ReviewerInfo(review: review)
+                ReviewReviewerInfo(review: review)
+                    .contentShape(Rectangle())
+                    .onTapGesture {
 
-                // Reporting will be implemented
-                // in the next F7 increment.
+                        if review.canReply {
 
-                Button {} label: {
+                            replyTarget = review
+                        }
+                    }
 
-                    F7Icon(
-                        name: "F7Flag",
+                Button {
+
+                    toastMessage = nil
+                    reportTarget = review
+
+                } label: {
+
+                    ReviewIcon(
+                        name: "ReviewFlag",
                         size: 17,
                         color: .phInk2
                     )
                     .frame(width: 44, height: 44)
                 }
                 .buttonStyle(.plain)
-                .disabled(true)
-                .accessibilityLabel(
-                    "Report review, not available yet"
-                )
+                .accessibilityLabel("Report review")
             }
 
             Text(review.comment)
-                .font(.phSubhead)
+                .font(.system(
+                    size: 14,
+                    design: .rounded
+                ))
                 .foregroundStyle(Color.phInk)
+                .frame(
+                    maxWidth: .infinity,
+                    alignment: .leading
+                )
+                .contentShape(Rectangle())
+                .onTapGesture {
+
+                    if review.canReply {
+
+                        replyTarget = review
+                    }
+                }
 
             if let reply = review.providerReply {
 
-                F7ProviderReply(
+                ReviewProviderReply(
                     providerName: viewModel.providerName,
                     reply: reply
                 )
@@ -216,7 +325,11 @@ struct ReviewsHomeView: View {
                 } label: {
 
                     Text("Reply")
-                        .font(.phCallout)
+                        .font(.system(
+                            size: 14,
+                            weight: .medium,
+                            design: .rounded
+                        ))
                         .foregroundStyle(Color.phInk)
                         .padding(.horizontal, 14)
                         .frame(height: 36)
@@ -244,44 +357,52 @@ struct ReviewsHomeView: View {
             maxWidth: .infinity,
             alignment: .leading
         )
-        .phCard(padding: 14)
+        .reviewCardStyle()
     }
 
-    // MARK: - Reply Posted Screen
+    // MARK: - Reply Posted
 
     private func postedReviewScreen(
-        _ review: F7Review
+        _ review: Review
     ) -> some View {
 
         VStack(spacing: 0) {
 
-            F7Header(
+            ReviewHeader(
                 title: "Reviews",
                 onBack: {
 
                     postedReviewID = nil
-                    showToast = false
+                    toastMessage = nil
                 }
             )
 
             ScrollView {
 
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(
+                    alignment: .leading,
+                    spacing: 8
+                ) {
 
-                    F7ReviewerInfo(
+                    ReviewReviewerInfo(
                         review: review,
                         showDate: false,
                         starSize: 14
                     )
 
                     Text(review.comment)
-                        .font(.phCallout)
+                        .font(.system(
+                            size: 15,
+                            weight: .medium,
+                            design: .rounded
+                        ))
                         .foregroundStyle(Color.phInk2)
 
                     if let reply = review.providerReply {
 
-                        F7ProviderReply(
-                            providerName: viewModel.providerName,
+                        ReviewProviderReply(
+                            providerName:
+                                viewModel.providerName,
                             reply: reply
                         )
                     }
@@ -292,8 +413,8 @@ struct ReviewsHomeView: View {
                     maxWidth: .infinity,
                     alignment: .leading
                 )
-                .phCard(padding: 14)
-                .padding(.horizontal, PHSpacing.l)
+                .reviewCardStyle()
+                .padding(.horizontal, 20)
                 .padding(.top, 6)
             }
         }
@@ -302,46 +423,64 @@ struct ReviewsHomeView: View {
     // MARK: - Edit Reply
 
     private func editReplyButton(
-        _ review: F7Review
+        _ review: Review
     ) -> some View {
 
         Button {
 
-            showToast = false
+            toastMessage = nil
             replyTarget = review
 
         } label: {
 
             Text("Edit reply")
-                .font(.phSubhead)
+                .font(.system(
+                    size: 14,
+                    design: .rounded
+                ))
                 .foregroundStyle(Color.phBrand)
         }
         .buttonStyle(.plain)
     }
 
-    // MARK: - Success Message
+    // MARK: - Toast
 
-    private var successToast: some View {
+    private func showToast(
+        _ message: String
+    ) {
+
+        toastMessage = message
+        toastID = UUID()
+    }
+
+    private func confirmationToast(
+        _ message: String
+    ) -> some View {
 
         HStack(spacing: 10) {
 
-            F7Icon(
-                name: "F7Check",
+            ReviewIcon(
+                name: "ReviewCheck",
                 size: 18,
-                color: .phBackground
+                color: .phSurface
             )
 
-            Text("Reply posted.")
-                .font(.phSubhead)
-                .foregroundStyle(Color.phBackground)
+            Text(message)
+                .font(.system(
+                    size: 14,
+                    design: .rounded
+                ))
+                .foregroundStyle(Color.phSurface)
 
-            Spacer()
+            Spacer(minLength: 0)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 14)
         .background(
             Color.phInk,
-            in: RoundedRectangle(cornerRadius: 16)
+            in: RoundedRectangle(
+                cornerRadius: 16
+            )
         )
         .shadow(
             color: .black.opacity(0.16),
@@ -352,5 +491,6 @@ struct ReviewsHomeView: View {
 }
 
 #Preview {
+
     ReviewsHomeView()
 }

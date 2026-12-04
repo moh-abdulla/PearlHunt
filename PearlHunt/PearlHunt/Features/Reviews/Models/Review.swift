@@ -1,7 +1,6 @@
-
 import Foundation
 
-struct F7Review: Identifiable {
+struct Review: Identifiable {
 
     let id = UUID()
 
@@ -12,22 +11,31 @@ struct F7Review: Identifiable {
     let day: Int
     let comment: String
 
-    var canReply: Bool = false
+    var canReply = false
     var providerReply: String? = nil
+    var reportReason: ReviewReportReason? = nil
 }
 
-enum F7ReviewFilter: String, CaseIterable {
+enum ReviewFilter: String, CaseIterable {
 
     case all = "All"
     case newest = "Newest"
     case lowestRated = "Lowest rated"
 }
 
-extension F7Review {
+enum ReviewReportReason: String, CaseIterable {
 
-    static let sampleReviews: [F7Review] = [
+    case spam = "Spam or advertising"
+    case offensiveOrAbusive = "Offensive or abusive"
+    case fake = "Fake or misleading"
+    case other = "Other"
+}
 
-        F7Review(
+extension Review {
+
+    static let sampleReviews: [Review] = [
+
+        Review(
             reviewerName: "Maryam S.",
             initials: "MS",
             rating: 5,
@@ -36,7 +44,7 @@ extension F7Review {
             comment: "Loved it! The instructor explained everything clearly and the studio is beautiful."
         ),
 
-        F7Review(
+        Review(
             reviewerName: "Noor A.",
             initials: "NA",
             rating: 3,
@@ -46,7 +54,7 @@ extension F7Review {
             canReply: true
         ),
 
-        F7Review(
+        Review(
             reviewerName: "Yusuf H.",
             initials: "YH",
             rating: 4,

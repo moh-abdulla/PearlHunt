@@ -1,9 +1,8 @@
-
 import SwiftUI
 
-// MARK: - Figma Icon
+// MARK: - Review Icon
 
-struct F7Icon: View {
+struct ReviewIcon: View {
 
     let name: String
     let size: CGFloat
@@ -22,7 +21,7 @@ struct F7Icon: View {
 
 // MARK: - Rating Stars
 
-struct F7Stars: View {
+struct ReviewStars: View {
 
     let rating: Int
     var size: CGFloat = 12
@@ -33,10 +32,10 @@ struct F7Stars: View {
 
             ForEach(1...5, id: \.self) { star in
 
-                F7Icon(
+                ReviewIcon(
                     name: star <= rating
-                        ? "F7Star"
-                        : "F7EmptyStar",
+                        ? "ReviewStar"
+                        : "ReviewEmptyStar",
                     size: size * 0.83,
                     color: star <= rating
                         ? .phStar
@@ -53,7 +52,7 @@ struct F7Stars: View {
 
 // MARK: - Reviewer Avatar
 
-struct F7Avatar: View {
+struct ReviewAvatar: View {
 
     let initials: String
 
@@ -95,7 +94,11 @@ struct F7Avatar: View {
                 .fill(backgroundColor)
 
             Text(initials)
-                .font(.phCaption)
+                .font(.system(
+                    size: 12,
+                    weight: .medium,
+                    design: .rounded
+                ))
                 .foregroundStyle(textColor)
         }
         .frame(width: 36, height: 36)
@@ -104,7 +107,7 @@ struct F7Avatar: View {
 
 // MARK: - Pottery Thumbnail
 
-struct F7PotteryThumbnail: View {
+struct ReviewPotteryThumbnail: View {
 
     var body: some View {
 
@@ -113,9 +116,15 @@ struct F7PotteryThumbnail: View {
             RoundedRectangle(cornerRadius: 12)
                 .fill(
                     LinearGradient(
-                        colors: [
-                            Color(hex: 0xF3D9C7),
-                            Color(hex: 0xE2A988)
+                        stops: [
+                            .init(
+                                color: Color(hex: 0xF3D9C7),
+                                location: 0
+                            ),
+                            .init(
+                                color: Color(hex: 0xE2A988),
+                                location: 0.71429
+                            )
                         ],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
@@ -126,8 +135,8 @@ struct F7PotteryThumbnail: View {
                 .fill(Color.white.opacity(0.45))
                 .frame(width: 34, height: 34)
 
-            F7Icon(
-                name: "F7Vase",
+            ReviewIcon(
+                name: "ReviewVase",
                 size: 14,
                 color: Color(hex: 0x8A4127)
             )
@@ -138,7 +147,7 @@ struct F7PotteryThumbnail: View {
 
 // MARK: - Screen Header
 
-struct F7Header: View {
+struct ReviewHeader: View {
 
     let title: String
 
@@ -153,8 +162,8 @@ struct F7Header: View {
 
                 Button(action: onBack) {
 
-                    F7Icon(
-                        name: "F7Back",
+                    ReviewIcon(
+                        name: "ReviewBack",
                         size: 12,
                         color: .phInk
                     )
@@ -164,6 +173,7 @@ struct F7Header: View {
                         in: Circle()
                     )
                     .overlay {
+
                         Circle()
                             .strokeBorder(
                                 Color.phLine,
@@ -176,7 +186,11 @@ struct F7Header: View {
             }
 
             Text(title)
-                .font(.phTitle2)
+                .font(.system(
+                    size: 20,
+                    weight: .semibold,
+                    design: .rounded
+                ))
                 .foregroundStyle(Color.phInk)
 
             Spacer()
@@ -184,8 +198,12 @@ struct F7Header: View {
             if isProvider {
 
                 Text("Provider")
-                    .font(.phCaption)
-                    .foregroundStyle(Color.phBackground)
+                    .font(.system(
+                        size: 12,
+                        weight: .medium,
+                        design: .rounded
+                    ))
+                    .foregroundStyle(Color.phSurface)
                     .padding(.horizontal, 8)
                     .frame(height: 24)
                     .background(
@@ -196,7 +214,7 @@ struct F7Header: View {
                     )
             }
         }
-        .padding(.horizontal, PHSpacing.m)
+        .padding(.horizontal, 16)
         .padding(.top, 4)
         .padding(.bottom, 10)
     }
@@ -204,9 +222,9 @@ struct F7Header: View {
 
 // MARK: - Reviewer Information
 
-struct F7ReviewerInfo: View {
+struct ReviewReviewerInfo: View {
 
-    let review: F7Review
+    let review: Review
 
     var showDate = true
     var starSize: CGFloat = 12
@@ -215,17 +233,21 @@ struct F7ReviewerInfo: View {
 
         HStack(spacing: 10) {
 
-            F7Avatar(initials: review.initials)
+            ReviewAvatar(initials: review.initials)
 
             VStack(alignment: .leading, spacing: 2) {
 
                 Text(review.reviewerName)
-                    .font(.phCallout)
+                    .font(.system(
+                        size: 15,
+                        weight: .medium,
+                        design: .rounded
+                    ))
                     .foregroundStyle(Color.phInk)
 
                 HStack(spacing: 6) {
 
-                    F7Stars(
+                    ReviewStars(
                         rating: review.rating,
                         size: starSize
                     )
@@ -233,20 +255,24 @@ struct F7ReviewerInfo: View {
                     if showDate {
 
                         Text(review.date)
-                            .font(.phCaption)
+                            .font(.system(
+                                size: 12,
+                                weight: .medium,
+                                design: .rounded
+                            ))
                             .foregroundStyle(Color.phInk2)
                     }
                 }
             }
 
-            Spacer()
+            Spacer(minLength: 0)
         }
     }
 }
 
-// MARK: - Published Provider Reply
+// MARK: - Provider Reply
 
-struct F7ProviderReply: View {
+struct ReviewProviderReply: View {
 
     let providerName: String
     let reply: String
@@ -257,19 +283,26 @@ struct F7ProviderReply: View {
 
             HStack(spacing: 6) {
 
-                F7Icon(
-                    name: "F7Store",
+                ReviewIcon(
+                    name: "ReviewStore",
                     size: 12,
                     color: .phInk2
                 )
 
                 Text("\(providerName) · Provider")
-                    .font(.phCaption)
+                    .font(.system(
+                        size: 12,
+                        weight: .medium,
+                        design: .rounded
+                    ))
                     .foregroundStyle(Color.phInk2)
             }
 
             Text(reply)
-                .font(.phFootnote)
+                .font(.system(
+                    size: 13,
+                    design: .rounded
+                ))
                 .foregroundStyle(Color.phInk)
         }
         .frame(
@@ -282,5 +315,87 @@ struct F7ProviderReply: View {
             Color.phSand,
             in: RoundedRectangle(cornerRadius: 12)
         )
+    }
+}
+
+// MARK: - Filter Chip
+
+struct ReviewFilterChip: View {
+
+    let title: String
+    let isSelected: Bool
+    let action: () -> Void
+
+    var body: some View {
+
+        Button(action: action) {
+
+            Text(title)
+                .font(.system(
+                    size: 14,
+                    weight: .medium,
+                    design: .rounded
+                ))
+                .foregroundStyle(
+                    isSelected
+                    ? Color.phSurface
+                    : Color.phInk
+                )
+                .padding(.horizontal, 16)
+                .frame(height: 36)
+                .background(
+                    isSelected
+                    ? Color.phInk
+                    : Color.phSurface,
+                    in: Capsule()
+                )
+                .overlay {
+
+                    Capsule()
+                        .strokeBorder(
+                            isSelected
+                            ? Color.clear
+                            : Color.phLine,
+                            lineWidth: 1
+                        )
+                }
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(
+            isSelected ? .isSelected : []
+        )
+    }
+}
+
+// MARK: - Review Card Style
+
+extension View {
+
+    func reviewCardStyle(
+        padding: CGFloat = 14
+    ) -> some View {
+
+        self
+            .padding(padding)
+            .background(
+                Color.phSurface,
+                in: RoundedRectangle(cornerRadius: 18)
+            )
+            .overlay {
+
+                RoundedRectangle(cornerRadius: 18)
+                    .strokeBorder(
+                        Color.phLine,
+                        lineWidth: 1
+                    )
+            }
+            .shadow(
+                color: Color(
+                    hex: 0x1F1A17,
+                    opacity: 0.07
+                ),
+                radius: 10,
+                y: 2
+            )
     }
 }
