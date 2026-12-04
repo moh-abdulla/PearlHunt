@@ -29,14 +29,101 @@ struct ExplorerTabs: View {
 }
 
 struct ProviderTabs: View {
+
+    @State private var selectedTab = 0
+    @State private var reviewsViewModel = ReviewsViewModel()
+
     var body: some View {
-        TabView {
-            Tab("Dashboard", systemImage: "square.grid.2x2") { ProviderListingsHomeView() }
-            Tab("Calendar", systemImage: "calendar") { TabPlaceholder(title: "Calendar", systemImage: "calendar") }
-            Tab("Reviews", systemImage: "star.bubble") { ReviewsHomeView() }
-            Tab("Account", systemImage: "person.crop.circle") { ProfileHomeView() }
+
+        VStack(spacing: 0) {
+
+            Group {
+                switch selectedTab {
+                case 0:
+                    ProviderListingsHomeView()
+                case 1:
+                    TabPlaceholder(title: "Calendar",systemImage: "calendar")
+                case 2:
+                    ReviewsHomeView(viewModel: reviewsViewModel)
+                case 3:
+                    ProfileHomeView()
+                default:
+                    ProviderListingsHomeView()
+                }
+            }
+            .frame(
+                maxWidth: .infinity,
+                maxHeight: .infinity
+            )
+
+            HStack(spacing: 2) {
+                tabButton("Dashboard", icon: "square.grid.2x2", index: 0)
+                tabButton("Calendar", icon: "calendar", index: 1)
+                tabButton("Reviews", icon: "star", index: 2)
+                tabButton( "Account", icon: "person", index: 3)
+            }
+            .padding(6)
+            .frame(height: 64)
+            .background(Color.phSurface)
+            .clipShape(Capsule())
+            .overlay {
+                Capsule()
+                    .strokeBorder(
+                        Color.phLine,
+                        lineWidth: 1
+                    )
+            }
+            .shadow(
+                color: .black.opacity(0.16),
+                radius: 15,
+                y: 10
+            )
+            .padding(.horizontal, 16)
+            .padding(.bottom, 4)
         }
+        .phScreenBackground()
         .tint(.phBrand)
+    }
+
+    private func tabButton(
+        _ title: String,
+        icon: String,
+        index: Int
+    ) -> some View {
+
+        Button {
+            selectedTab = index
+        } label: {
+
+            VStack(spacing: 2) {
+
+                Image(systemName: icon)
+                    .font(.system(size: 20))
+
+                Text(title)
+                    .font(.system(
+                        size: 12,
+                        weight: .medium,
+                        design: .rounded
+                    ))
+            }
+            .foregroundStyle(
+                selectedTab == index
+                    ? Color.phBrand
+                    : Color.phInk2
+            )
+            .frame(
+                maxWidth: .infinity,
+                maxHeight: .infinity
+            )
+            .background(
+                selectedTab == index
+                    ? Color.phBrandTint
+                    : Color.clear,
+                in: Capsule()
+            )
+        }
+        .buttonStyle(.plain)
     }
 }
 
