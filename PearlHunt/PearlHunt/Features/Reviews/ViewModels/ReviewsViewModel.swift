@@ -16,6 +16,8 @@ final class ReviewsViewModel {
     let reviewCount = 32
     let replyLimit = 300
 
+    // MARK: - Review Filtering
+
     var filteredReviews: [Review] {
 
         switch selectedFilter {
@@ -32,8 +34,15 @@ final class ReviewsViewModel {
             return reviews.sorted {
                 $0.rating < $1.rating
             }
+
+        case .highestRated:
+            return reviews.sorted {
+                $0.rating > $1.rating
+            }
         }
     }
+
+    // MARK: - Find Review
 
     func review(withID id: UUID) -> Review? {
 
@@ -41,6 +50,8 @@ final class ReviewsViewModel {
             $0.id == id
         }
     }
+
+    // MARK: - Reply Validation
 
     func isValidReply(_ reply: String) -> Bool {
 
@@ -51,6 +62,8 @@ final class ReviewsViewModel {
         return !cleanReply.isEmpty
             && reply.count <= replyLimit
     }
+
+    // MARK: - Post or Edit Reply
 
     @discardableResult
     func postReply(
@@ -81,6 +94,29 @@ final class ReviewsViewModel {
         return true
     }
 
+    // MARK: - Delete Reply
+
+    @discardableResult
+    func deleteReply(reviewID: UUID) -> Bool {
+
+        guard let index = reviews.firstIndex(
+            where: { $0.id == reviewID }
+        ) else {
+            return false
+        }
+
+        guard reviews[index].providerReply != nil,
+              reviews[index].reportReason == nil else {
+            return false
+        }
+
+        reviews[index].providerReply = nil
+
+        return true
+    }
+
+    // MARK: - Submit Report
+
     @discardableResult
     func submitReport(
         reviewID: UUID,
@@ -98,6 +134,26 @@ final class ReviewsViewModel {
         }
 
         reviews[index].reportReason = reason
+
+        return true
+    }
+
+    // MARK: - Cancel Report
+
+    @discardableResult
+    func cancelReport(reviewID: UUID) -> Bool {
+
+        guard let index = reviews.firstIndex(
+            where: { $0.id == reviewID }
+        ) else {
+            return false
+        }
+
+        guard reviews[index].reportReason != nil else {
+            return false
+        }
+
+        reviews[index].reportReason = nil
 
         return true
     }

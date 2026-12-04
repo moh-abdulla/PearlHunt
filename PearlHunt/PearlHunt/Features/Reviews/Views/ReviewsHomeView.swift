@@ -2,19 +2,28 @@ import SwiftUI
 
 struct ReviewsHomeView: View {
 
-    @State private var viewModel = ReviewsViewModel()
+    @State private var viewModel: ReviewsViewModel
 
     @State private var replyTarget: Review?
     @State private var reportTarget: Review?
-
     @State private var postedReviewID: UUID?
+
+    @State private var confirmationTarget:
+        ReviewConfirmationRequest?
 
     @State private var toastMessage: String?
     @State private var toastID = UUID()
 
     let onOpenListing: (() -> Void)?
 
-    init(onOpenListing: (() -> Void)? = nil) {
+    init(
+        viewModel: ReviewsViewModel? = nil,
+        onOpenListing: (() -> Void)? = nil
+    ) {
+
+        _viewModel = State(
+            initialValue: viewModel ?? ReviewsViewModel()
+        )
 
         self.onOpenListing = onOpenListing
     }
@@ -24,9 +33,7 @@ struct ReviewsHomeView: View {
         VStack(spacing: 0) {
 
             if let id = postedReviewID,
-               let review = viewModel.review(
-                   withID: id
-               ) {
+               let review = viewModel.review(withID: id) {
 
                 postedReviewScreen(review)
 
@@ -38,11 +45,9 @@ struct ReviewsHomeView: View {
         .phScreenBackground()
         .toolbar(.visible, for: .tabBar)
 
-        // Reply Screen
+        // MARK: - Reply Screen
 
-        .fullScreenCover(
-            item: $replyTarget
-        ) { review in
+        .fullScreenCover(item: $replyTarget) { review in
 
             ReplyToReviewView(
                 review: review,
@@ -50,20 +55,14 @@ struct ReviewsHomeView: View {
                 onPosted: {
 
                     postedReviewID = review.id
-
-                    // Prototype confirmation text.
-                    showToast(
-                        "Reply posted. Noor will get a notification."
-                    )
+                    showToast("Reply posted.")
                 }
             )
         }
 
-        // Report Screen
+        // MARK: - Report Screen
 
-        .fullScreenCover(
-            item: $reportTarget
-        ) { review in
+        .fullScreenCover(item: $reportTarget) { review in
 
             ReportReviewView { reason in
 
@@ -74,17 +73,32 @@ struct ReviewsHomeView: View {
 
                 if success {
 
-                    // Prototype confirmation text.
-                    showToast(
-                        "Thanks — we’ve sent your report to an admin."
-                    )
+                    showToast("Report submitted.")
                 }
 
                 return success
             }
         }
 
-        // Confirmation Toast
+        // MARK: - Confirmation Dialog
+
+        .fullScreenCover(
+            item: $confirmationTarget
+        ) { request in
+
+            ReviewActionConfirmationView(
+                title: request.title,
+                message: request.message,
+                confirmTitle: request.confirmTitle,
+                cancelTitle: request.cancelTitle,
+                onConfirm: {
+
+                    confirmAction(request)
+                }
+            )
+        }
+
+        // MARK: - Toast
 
         .overlay(alignment: .bottom) {
 
@@ -158,7 +172,16 @@ struct ReviewsHomeView: View {
 
                         if review.reportReason != nil {
 
-                            ReviewModerationNotice()
+                            ReviewModerationNotice {
+
+                                toastMessage = nil
+
+                                confirmationTarget =
+                                    ReviewConfirmationRequest(
+                                        reviewID: review.id,
+                                        kind: .cancelReport
+                                    )
+                            }
 
                         } else {
 
@@ -266,6 +289,7 @@ struct ReviewsHomeView: View {
 
                         if review.canReply {
 
+                            toastMessage = nil
                             replyTarget = review
                         }
                     }
@@ -285,7 +309,9 @@ struct ReviewsHomeView: View {
                     .frame(width: 44, height: 44)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Report review")
+                .accessibilityLabel(
+                    "Report \(review.reviewerName)'s review"
+                )
             }
 
             Text(review.comment)
@@ -298,14 +324,6 @@ struct ReviewsHomeView: View {
                     maxWidth: .infinity,
                     alignment: .leading
                 )
-                .contentShape(Rectangle())
-                .onTapGesture {
-
-                    if review.canReply {
-
-                        replyTarget = review
-                    }
-                }
 
             if let reply = review.providerReply {
 
@@ -314,43 +332,11 @@ struct ReviewsHomeView: View {
                     reply: reply
                 )
 
-                editReplyButton(review)
+                replyActions(review)
 
             } else if review.canReply {
 
-                Button {
-
-                    replyTarget = review
-
-                } label: {
-
-                    Text("Reply")
-                        .font(.system(
-                            size: 14,
-                            weight: .medium,
-                            design: .rounded
-                        ))
-                        .foregroundStyle(Color.phInk)
-                        .padding(.horizontal, 14)
-                        .frame(height: 36)
-                        .background(
-                            Color.phSurface,
-                            in: RoundedRectangle(
-                                cornerRadius: 10
-                            )
-                        )
-                        .overlay {
-
-                            RoundedRectangle(
-                                cornerRadius: 10
-                            )
-                            .strokeBorder(
-                                Color.phInk,
-                                lineWidth: 1.5
-                            )
-                        }
-                }
-                .buttonStyle(.plain)
+                replyButton(review)
             }
         }
         .frame(
@@ -360,7 +346,100 @@ struct ReviewsHomeView: View {
         .reviewCardStyle()
     }
 
-    // MARK: - Reply Posted
+    // MARK: - Reply Button
+
+    private func replyButton(
+        _ review: Review
+    ) -> some View {
+
+        Button {
+
+            toastMessage = nil
+            replyTarget = review
+
+        } label: {
+
+            Text("Reply")
+                .font(.system(
+                    size: 14,
+                    weight: .medium,
+                    design: .rounded
+                ))
+                .foregroundStyle(Color.phInk)
+                .padding(.horizontal, 14)
+                .frame(height: 36)
+                .background(
+                    Color.phSurface,
+                    in: RoundedRectangle(
+                        cornerRadius: 10
+                    )
+                )
+                .overlay {
+
+                    RoundedRectangle(
+                        cornerRadius: 10
+                    )
+                    .strokeBorder(
+                        Color.phInk,
+                        lineWidth: 1.5
+                    )
+                }
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: - Reply Actions
+
+    private func replyActions(
+        _ review: Review
+    ) -> some View {
+
+        HStack(spacing: 16) {
+
+            Button {
+
+                toastMessage = nil
+                replyTarget = review
+
+            } label: {
+
+                Text("Edit reply")
+                    .font(.system(
+                        size: 14,
+                        design: .rounded
+                    ))
+                    .foregroundStyle(Color.phBrand)
+            }
+            .buttonStyle(.plain)
+
+            Rectangle()
+                .fill(Color.phLine)
+                .frame(width: 1, height: 14)
+
+            Button {
+
+                toastMessage = nil
+
+                confirmationTarget =
+                    ReviewConfirmationRequest(
+                        reviewID: review.id,
+                        kind: .deleteReply
+                    )
+
+            } label: {
+
+                Text("Delete reply")
+                    .font(.system(
+                        size: 14,
+                        design: .rounded
+                    ))
+                    .foregroundStyle(Color.phBrand)
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    // MARK: - Reply Posted Screen
 
     private func postedReviewScreen(
         _ review: Review
@@ -405,9 +484,13 @@ struct ReviewsHomeView: View {
                                 viewModel.providerName,
                             reply: reply
                         )
-                    }
 
-                    editReplyButton(review)
+                        replyActions(review)
+
+                    } else {
+
+                        replyButton(review)
+                    }
                 }
                 .frame(
                     maxWidth: .infinity,
@@ -417,37 +500,54 @@ struct ReviewsHomeView: View {
                 .padding(.horizontal, 20)
                 .padding(.top, 6)
             }
+            .scrollIndicators(.hidden)
         }
     }
 
-    // MARK: - Edit Reply
+    // MARK: - Confirm Action
 
-    private func editReplyButton(
-        _ review: Review
-    ) -> some View {
-
-        Button {
-
-            toastMessage = nil
-            replyTarget = review
-
-        } label: {
-
-            Text("Edit reply")
-                .font(.system(
-                    size: 14,
-                    design: .rounded
-                ))
-                .foregroundStyle(Color.phBrand)
-        }
-        .buttonStyle(.plain)
-    }
-
-    // MARK: - Toast
-
-    private func showToast(
-        _ message: String
+    private func confirmAction(
+        _ request: ReviewConfirmationRequest
     ) {
+
+        switch request.kind {
+
+        case .cancelReport:
+
+            if viewModel.cancelReport(
+                reviewID: request.reviewID
+            ) {
+
+                showToast("Report cancelled.")
+
+            } else {
+
+                showToast("Unable to cancel report.")
+            }
+
+        case .deleteReply:
+
+            if viewModel.deleteReply(
+                reviewID: request.reviewID
+            ) {
+
+                if postedReviewID == request.reviewID {
+
+                    postedReviewID = nil
+                }
+
+                showToast("Reply deleted.")
+
+            } else {
+
+                showToast("Unable to delete reply.")
+            }
+        }
+    }
+
+    // MARK: - Toast Message
+
+    private func showToast(_ message: String) {
 
         toastMessage = message
         toastID = UUID()
@@ -478,15 +578,76 @@ struct ReviewsHomeView: View {
         .padding(.vertical, 14)
         .background(
             Color.phInk,
-            in: RoundedRectangle(
-                cornerRadius: 16
-            )
+            in: RoundedRectangle(cornerRadius: 16)
         )
         .shadow(
             color: .black.opacity(0.16),
             radius: 15,
             y: 8
         )
+    }
+}
+
+// MARK: - Confirmation Request
+
+private struct ReviewConfirmationRequest: Identifiable {
+
+    enum Kind {
+
+        case cancelReport
+        case deleteReply
+    }
+
+    let id = UUID()
+    let reviewID: UUID
+    let kind: Kind
+
+    var title: String {
+
+        switch kind {
+
+        case .cancelReport:
+            return "Cancel report?"
+
+        case .deleteReply:
+            return "Delete reply?"
+        }
+    }
+
+    var message: String {
+
+        switch kind {
+
+        case .cancelReport:
+            return "The review will become visible again."
+
+        case .deleteReply:
+            return "Your reply will be removed from this review."
+        }
+    }
+
+    var confirmTitle: String {
+
+        switch kind {
+
+        case .cancelReport:
+            return "Cancel report"
+
+        case .deleteReply:
+            return "Delete reply"
+        }
+    }
+
+    var cancelTitle: String {
+
+        switch kind {
+
+        case .cancelReport:
+            return "Keep report"
+
+        case .deleteReply:
+            return "Keep reply"
+        }
     }
 }
 

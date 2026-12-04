@@ -1,5 +1,6 @@
-
 import SwiftUI
+
+// MARK: - Report Review
 
 struct ReportReviewView: View {
 
@@ -24,7 +25,6 @@ struct ReportReviewView: View {
             .onTapGesture {
                 dismiss()
             }
-            .accessibilityLabel("Close report")
 
             VStack(alignment: .leading, spacing: 14) {
 
@@ -62,14 +62,18 @@ struct ReportReviewView: View {
                     reasonRow(item)
                 }
 
+                if showError {
+
+                    Text("Unable to submit report.")
+                        .font(.phFootnote)
+                        .foregroundStyle(Color.phBrand)
+                }
+
                 PHButton("Submit report") {
 
                     if onSubmit(reason) {
-
                         dismiss()
-
                     } else {
-
                         showError = true
                     }
                 }
@@ -97,13 +101,6 @@ struct ReportReviewView: View {
             alignment: .bottom
         )
         .presentationBackground(.clear)
-        .alert(
-            "Unable to submit report",
-            isPresented: $showError
-        ) {
-
-            Button("OK", role: .cancel) {}
-        }
     }
 
     private func reasonRow(
@@ -127,10 +124,9 @@ struct ReportReviewView: View {
                                 reason == item
                                 ? Color.phBrand
                                 : Color.phInk3,
-                                lineWidth:
-                                    reason == item
-                                    ? 7
-                                    : 1.5
+                                lineWidth: reason == item
+                                ? 7
+                                : 1.5
                             )
                     }
                     .frame(width: 24, height: 24)
@@ -142,7 +138,7 @@ struct ReportReviewView: View {
                     ))
                     .foregroundStyle(Color.phInk)
 
-                Spacer(minLength: 0)
+                Spacer()
             }
             .padding(.vertical, 8)
             .contentShape(Rectangle())
@@ -157,6 +153,8 @@ struct ReportReviewView: View {
 // MARK: - Review Moderation Notice
 
 struct ReviewModerationNotice: View {
+
+    let onCancel: () -> Void
 
     var body: some View {
 
@@ -173,7 +171,7 @@ struct ReviewModerationNotice: View {
                 in: Circle()
             )
 
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 6) {
 
                 Text("Hidden while under review")
                     .font(.system(
@@ -195,6 +193,18 @@ struct ReviewModerationNotice: View {
                     horizontal: false,
                     vertical: true
                 )
+
+                Button(action: onCancel) {
+
+                    Text("Cancel report")
+                        .font(.system(
+                            size: 14,
+                            weight: .medium,
+                            design: .rounded
+                        ))
+                        .foregroundStyle(Color.phBrand)
+                }
+                .buttonStyle(.plain)
             }
             .frame(
                 maxWidth: .infinity,
@@ -217,6 +227,98 @@ struct ReviewModerationNotice: View {
                     )
                 )
         }
+    }
+}
+
+// MARK: - Custom Confirmation Dialog
+
+struct ReviewActionConfirmationView: View {
+
+    @Environment(\.dismiss) private var dismiss
+
+    let title: String
+    let message: String
+    let confirmTitle: String
+    let cancelTitle: String
+
+    let onConfirm: () -> Void
+
+    var body: some View {
+
+        ZStack {
+
+            Color.black.opacity(0.45)
+                .ignoresSafeArea()
+                .onTapGesture {
+                    dismiss()
+                }
+
+            VStack(spacing: 16) {
+
+                Image(systemName: "exclamationmark.circle")
+                    .font(.system(size: 30))
+                    .foregroundStyle(Color.phBrand)
+
+                Text(title)
+                    .font(.system(
+                        size: 20,
+                        weight: .semibold,
+                        design: .rounded
+                    ))
+                    .foregroundStyle(Color.phInk)
+                    .multilineTextAlignment(.center)
+
+                Text(message)
+                    .font(.system(
+                        size: 14,
+                        design: .rounded
+                    ))
+                    .foregroundStyle(Color.phInk2)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(
+                        horizontal: false,
+                        vertical: true
+                    )
+
+                PHButton(confirmTitle) {
+
+                    onConfirm()
+                    dismiss()
+                }
+
+                PHButton(
+                    cancelTitle,
+                    kind: .secondary
+                ) {
+                    dismiss()
+                }
+            }
+            .padding(24)
+            .frame(maxWidth: 340)
+            .background(
+                Color.phSurface,
+                in: RoundedRectangle(cornerRadius: 24)
+            )
+            .overlay {
+
+                RoundedRectangle(cornerRadius: 24)
+                    .strokeBorder(
+                        Color.phLine,
+                        lineWidth: 1
+                    )
+            }
+            .shadow(
+                color: .black.opacity(0.20),
+                radius: 20,
+                y: 8
+            )
+            .padding(.horizontal, 24)
+        }
+        .frame(
+            maxWidth: .infinity,
+            maxHeight: .infinity
+        )
+        .presentationBackground(.clear)
     }
 }
 

@@ -11,7 +11,7 @@ struct Review: Identifiable {
     let day: Int
     let comment: String
 
-    var canReply = false
+    var canReply = true
     var providerReply: String? = nil
     var reportReason: ReviewReportReason? = nil
 }
@@ -21,6 +21,7 @@ enum ReviewFilter: String, CaseIterable {
     case all = "All"
     case newest = "Newest"
     case lowestRated = "Lowest rated"
+    case highestRated = "Highest rated"
 }
 
 enum ReviewReportReason: String, CaseIterable {
@@ -50,8 +51,7 @@ extension Review {
             rating: 3,
             date: "18 Oct",
             day: 18,
-            comment: "Fun session, but it ran 20 minutes late.",
-            canReply: true
+            comment: "Fun session, but it ran 20 minutes late."
         ),
 
         Review(
