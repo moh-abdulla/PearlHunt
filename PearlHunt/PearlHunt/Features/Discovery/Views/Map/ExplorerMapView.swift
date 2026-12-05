@@ -17,6 +17,11 @@ struct ExplorerMapView: View {
     @State private var areaText = ""
     @State private var showSetLocation = false
     @State private var hasCentredOnUser = false
+    @State private var showNearList = false
+    /// Centre of the map when results were last worked out; moving away shows "Search this area".
+    @State private var resultsCentre: CLLocationCoordinate2D?
+    @State private var showSearchThisArea = false
+    @State private var showNoActivities = false
 
     private var needsPrompt: Bool {
         location.authorization == .notDetermined && !location.hasAnsweredPrompt
@@ -28,29 +33,15 @@ struct ExplorerMapView: View {
 
     var body: some View {
         NavigationStack {
-            ZStack {
-                map
-                    .ignoresSafeArea(edges: .top)
-
-                if needsPrompt {
-                    Color.black.opacity(0.35).ignoresSafeArea()
-                    LocationPromptCard {
-                        location.requestPermission()
-                    } onDecline: {
-                        location.markPromptAnswered()
-                        showSetLocation = true
+            Group {
+                if showNearList, let origin = location.origin {
+                    NearYouView(origin: origin, category: category) {
+                        withAnimation(.snappy) { showNearList = false }
                     }
-                    .padding(.horizontal, PHSpacing.l)
-                    .transition(.scale(scale: 0.94).combined(with: .opacity))
+                    .transition(.opacity)
+                } else {
+                    mapScreen
                 }
-            }
-            .safeAreaInset(edge: .top) {
-                topControls
-                    .opacity(needsPrompt ? 0.5 : 1)
-                    .disabled(needsPrompt)
-            }
-            .safeAreaInset(edge: .bottom) {
-                if !needsPrompt { bottomControls }
             }
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: DiscoveryRoute.self) { $0.destination }
@@ -66,9 +57,46 @@ struct ExplorerMapView: View {
                 }
                 centreOnUserOnce()
             }
-            .animation(.snappy, value: needsPrompt)
-            .animation(.snappy, value: selectedId)
         }
+    }
+
+    private var mapScreen: some View {
+        ZStack {
+            map
+                .ignoresSafeArea(edges: .top)
+
+            if showNoActivities {
+                NoActivitiesCard {
+                    zoomOut()
+                }
+                .padding(.horizontal, PHSpacing.l)
+                .transition(.scale(scale: 0.94).combined(with: .opacity))
+            }
+
+            if needsPrompt {
+                Color.black.opacity(0.35).ignoresSafeArea()
+                LocationPromptCard {
+                    location.requestPermission()
+                } onDecline: {
+                    location.markPromptAnswered()
+                    showSetLocation = true
+                }
+                .padding(.horizontal, PHSpacing.l)
+                .transition(.scale(scale: 0.94).combined(with: .opacity))
+            }
+        }
+        .safeAreaInset(edge: .top) {
+            topControls
+                .opacity(needsPrompt ? 0.5 : 1)
+                .disabled(needsPrompt)
+        }
+        .safeAreaInset(edge: .bottom) {
+            if !needsPrompt { bottomControls }
+        }
+        .animation(.snappy, value: needsPrompt)
+        .animation(.snappy, value: selectedId)
+        .animation(.snappy, value: showNoActivities)
+        .animation(.snappy, value: showSearchThisArea)
     }
 
     // MARK: Map
@@ -107,6 +135,14 @@ struct ExplorerMapView: View {
         .mapControls { }
         .onMapCameraChange(frequency: .onEnd) { context in
             region = context.region
+            guard let centre = resultsCentre else {
+                resultsCentre = context.region.center
+                return
+            }
+            // Offer "Search this area" once the map has moved about a third of the screen.
+            let moved = abs(centre.latitude - context.region.center.latitude) > context.region.span.latitudeDelta / 3
+                || abs(centre.longitude - context.region.center.longitude) > context.region.span.longitudeDelta / 3
+            if moved { showSearchThisArea = true }
         }
         .onTapGesture { selectedId = nil }
     }
@@ -119,6 +155,7 @@ struct ExplorerMapView: View {
                 Task { await searchArea() }
             } onClear: {
                 areaText = ""
+                showNoActivities = false
                 location.setSearchedArea(nil)
             }
             .padding(.horizontal, PHSpacing.l)
@@ -127,7 +164,22 @@ struct ExplorerMapView: View {
                 withAnimation(.snappy) {
                     category = chip
                     selectedId = nil
+                    showNoActivities = false
                 }
+            }
+
+            if showSearchThisArea {
+                Button(action: searchThisArea) {
+                    Text("Search this area")
+                        .font(.phCallout)
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 16)
+                        .frame(minHeight: 38)
+                        .background(Color(hex: 0x1E1A18), in: Capsule())
+                        .shadow(color: .black.opacity(0.15), radius: 6, y: 2)
+                }
+                .buttonStyle(.plain)
+                .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
         .padding(.top, PHSpacing.xs)
@@ -170,7 +222,7 @@ struct ExplorerMapView: View {
         withAnimation(.smooth) { position = .region(.around(coordinate, span: 0.12)) }
     }
 
-    /// Recentres the map on the explorer (or their manual area).
+    /// Recentres on the explorer (or their manual area) and lists activities by distance.
     private func nearMe() {
         if location.searchedArea != nil {
             areaText = ""
@@ -180,7 +232,33 @@ struct ExplorerMapView: View {
             showSetLocation = true
             return
         }
-        withAnimation(.smooth) { position = .region(.around(coordinate)) }
+        showNoActivities = false
+        showSearchThisArea = false
+        resultsCentre = coordinate
+        position = .region(.around(coordinate))
+        withAnimation(.snappy) { showNearList = true }
+    }
+
+    /// Works out results for the part of the map on screen; distances are measured from its centre.
+    private func searchThisArea() {
+        resultsCentre = region.center
+        showSearchThisArea = false
+        selectedId = nil
+        location.setSearchedArea(ExplorerLocation.Place(name: "This area", latitude: region.center.latitude,
+                                                        longitude: region.center.longitude))
+        checkForActivities(in: region)
+    }
+
+    private func checkForActivities(in region: MKCoordinateRegion) {
+        showNoActivities = !filtered.contains { region.contains($0.coordinate) }
+    }
+
+    /// Widens the map so nearby activities appear.
+    private func zoomOut() {
+        let span = min(region.span.latitudeDelta * 4, 1.2)
+        let wider = MKCoordinateRegion(center: region.center, span: MKCoordinateSpan(latitudeDelta: span, longitudeDelta: span))
+        showNoActivities = false
+        withAnimation(.smooth) { position = .region(wider) }
     }
 
     /// Moves the map to a typed area; distances are then measured from there.
@@ -189,7 +267,11 @@ struct ExplorerMapView: View {
         guard !text.isEmpty, let place = await PlaceSuggestions.search(text) else { return }
         location.setSearchedArea(place)
         selectedId = nil
-        withAnimation(.smooth) { position = .region(.around(place.coordinate, span: 0.08)) }
+        showSearchThisArea = false
+        let target = MKCoordinateRegion.around(place.coordinate, span: 0.08)
+        resultsCentre = place.coordinate
+        withAnimation(.smooth) { position = .region(target) }
+        checkForActivities(in: target)
     }
 }
 
