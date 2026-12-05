@@ -50,6 +50,9 @@ struct DiscoveryHomeView: View {
                 NavigationLink(value: DiscoveryRoute.bookings) {
                     CircleIconButton(systemImage: "calendar", label: "My bookings")
                 }
+                NavigationLink(value: DiscoveryRoute.search(nil, opensFilters: false)) {
+                    CircleIconButton(systemImage: "magnifyingglass", label: "Search")
+                }
                 NavigationLink(value: DiscoveryRoute.notifications) {
                     CircleIconButton(systemImage: "bell", label: "Notifications", showsBadge: true)
                 }

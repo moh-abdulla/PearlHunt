@@ -37,8 +37,8 @@ struct CategoryListView: View {
                             }
                             .buttonStyle(.plain)
                             .onAppear {
-                                    if listing.id == results.prefix(visibleCount).last?.id { loadMore() }
-                                }
+                                if listing.id == results.prefix(visibleCount).last?.id { loadMore() }
+                            }
                         }
                         if isLoadingMore {
                             Label("Loading more…", systemImage: "arrow.triangle.2.circlepath")
@@ -56,6 +56,14 @@ struct CategoryListView: View {
         .navigationTitle(category?.rawValue ?? "All activities")
         .navigationSubtitle(results.count == 1 ? "1 activity" : "\(results.count) activities")
         .toolbarTitleDisplayMode(.inlineLarge)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                NavigationLink(value: DiscoveryRoute.search(category, opensFilters: true)) {
+                    Image(systemName: "slider.horizontal.3")
+                }
+                .accessibilityLabel("Filters")
+            }
+        }
     }
 
     private var emptyState: some View {
