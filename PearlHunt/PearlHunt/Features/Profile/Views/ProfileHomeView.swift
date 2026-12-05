@@ -31,8 +31,8 @@ struct ProfileHomeView: View {
                 if showsHobbyLog && section == .hobbyLog {
                     HobbyLogHomeView()      // F4 — Mohamed
                 } else {
-                    // F5 — Hadi: replace with the real profile screen
-                    PlaceholderContent(systemImage: "person.crop.circle")
+                    // F5 — Hadi: Replaced Placeholder with the actual Settings Menu
+                    SettingsMainView()
                 }
             }
             .phScreenBackground()
