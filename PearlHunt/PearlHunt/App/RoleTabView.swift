@@ -35,7 +35,7 @@ struct ProviderTabs: View {
     var body: some View {
         TabView {
             Tab("Dashboard", systemImage: "square.grid.2x2") { ProviderListingsHomeView() }
-            Tab("Calendar", systemImage: "calendar") { TabPlaceholder(title: "Calendar", systemImage: "calendar") }
+            Tab("Calendar", systemImage: "calendar") { EventCalendarView() }
             Tab("Reviews", systemImage: "star.bubble") { ReviewsHomeView() }
             Tab("Account", systemImage: "person.crop.circle") { ProfileHomeView() }
         }
