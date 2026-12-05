@@ -1,0 +1,133 @@
+import Foundation
+import CoreLocation
+import Observation
+
+/// Shared state for the Explorer's Discover and Map tabs: approved listings (published by
+/// providers in F2), their upcoming sessions, and the activities the explorer saved.
+/// Created once in `ExplorerTabs` and read with `@Environment(DiscoveryStore.self)`.
+@MainActor
+@Observable
+final class DiscoveryStore {
+    enum Phase: Equatable {
+        case idle, loading, loaded, failed
+    }
+
+    private(set) var phase: Phase = .idle
+    private(set) var listings: [Listing] = []
+    private(set) var slots: [ListingSlot] = []
+    private(set) var savedIds: [String] = []
+
+    /// The point distances are measured from: the explorer's location, the area they set
+    /// manually, or an area they searched on the Map. Set by `ExplorerLocation`.
+    var origin: CLLocationCoordinate2D?
+
+    private var uid: String?
+    private let service = DiscoveryService()
+
+    // MARK: Loading
+
+    func load(for user: AppUser?) async {
+        uid = user?.id
+        if phase != .loaded { phase = .loading }
+        do {
+            async let fetchedListings = service.fetchApprovedListings()
+            async let fetchedSlots = service.fetchUpcomingSlots()
+            listings = Self.removingDuplicates(try await fetchedListings)
+            slots = try await fetchedSlots
+            if let uid {
+                savedIds = (try? await service.fetchSavedIds(uid: uid)) ?? savedIds
+            }
+            phase = .loaded
+        } catch {
+            if listings.isEmpty { phase = .failed }
+        }
+    }
+
+    /// The same activity can exist twice (a provider's own copy and the sample catalog);
+    /// keep one per title and place, preferring the provider's real listing.
+    private static func removingDuplicates(_ listings: [Listing]) -> [Listing] {
+        var seen = Set<String>()
+        let isCatalog = { (listing: Listing) in listing.id?.hasPrefix(ExplorerCatalog.idPrefix) == true }
+        let ordered = listings.filter { !isCatalog($0) } + listings.filter(isCatalog)
+        return ordered.filter { listing in
+            let key = "\(listing.title.lowercased())|\(listing.area.lowercased())"
+            return seen.insert(key).inserted
+        }
+    }
+
+    // MARK: Lookups
+
+    func listing(id: String) -> Listing? {
+        listings.first { $0.id == id }
+    }
+
+    /// Listings for a category chip (nil means All), best rated first.
+    func listings(in category: DiscoverCategory?) -> [Listing] {
+        listings
+            .filter { category?.matches($0) ?? true }
+            .sorted { $0.rating > $1.rating }
+    }
+
+    /// Most booked activities, for "Popular this week".
+    var popular: [Listing] {
+        Array(listings.sorted { $0.bookingCount > $1.bookingCount }.prefix(5))
+    }
+
+    /// Activities in the categories the explorer saves most, excluding ones already saved.
+    var recommended: [Listing] {
+        let favourite = favouriteCategories
+        let pool = listings.filter { !savedIds.contains($0.id ?? "") }
+        let matches = pool.filter { favourite.contains($0.categoryKind) }
+        let fallback = pool.sorted { $0.rating > $1.rating }
+        return Array((matches + fallback.filter { !matches.contains($0) }).prefix(3))
+    }
+
+    /// The categories of saved activities, most common first.
+    var favouriteCategories: [ActivityCategory] {
+        let counts = Dictionary(grouping: savedListings, by: \.categoryKind).mapValues(\.count)
+        return counts.sorted { $0.value > $1.value }.map(\.key)
+    }
+
+    func listings(byProvider providerId: String) -> [Listing] {
+        listings.filter { $0.providerId == providerId }
+    }
+
+    func upcomingSlots(for listingId: String) -> [ListingSlot] {
+        slots.filter { $0.activityId == listingId && $0.startDate > .now }
+    }
+
+    /// Distance from the current origin, or nil when no location is known yet.
+    func distance(to listing: Listing) -> Double? {
+        origin.map { listing.distance(from: $0) }
+    }
+
+    // MARK: Saved
+
+    var savedListings: [Listing] {
+        savedIds.compactMap { listing(id: $0) }
+    }
+
+    func isSaved(_ listing: Listing) -> Bool {
+        savedIds.contains(listing.id ?? "")
+    }
+
+    /// Saves or un-saves an activity. The heart updates straight away and is put back if saving fails.
+    func toggleSaved(_ listing: Listing) async {
+        guard let id = listing.id else { return }
+        let saving = !savedIds.contains(id)
+        if saving { savedIds.insert(id, at: 0) } else { savedIds.removeAll { $0 == id } }
+        guard let uid else { return }
+        do {
+            try await service.setSaved(saving, listingId: id, uid: uid)
+        } catch {
+            if saving { savedIds.removeAll { $0 == id } } else { savedIds.insert(id, at: 0) }
+        }
+    }
+
+    // MARK: Reports
+
+    func report(_ listing: Listing, reason: String) async throws {
+        guard let id = listing.id else { return }
+        try await service.reportListing(id, reason: reason, reporterId: uid ?? "anonymous")
+    }
+}

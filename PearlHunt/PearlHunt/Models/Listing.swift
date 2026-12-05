@@ -27,6 +27,12 @@ struct Listing: Identifiable, Codable, Hashable {
     var createdAt: Date
     var submittedAt: Date
 
+    // Extra details shown to Explorers (F1). Optional so older listings still decode.
+    var difficulty: String?             // "Beginner", "Intermediate" or "Advanced"
+    var durationMinutes: Int?
+    var setting: String?                // "Indoor", "Outdoor" or "Family friendly"
+    var providerBio: String?
+
     var categoryKind: ActivityCategory { ActivityCategory.from(category) }
 
     var priceText: String {
