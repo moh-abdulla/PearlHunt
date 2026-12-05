@@ -70,3 +70,58 @@ enum PaymentMethod: String, Codable {
         }
     }
 }
+
+// this is just sample data until we get bookings come from firestore
+extension Booking {
+    static var samples: [Booking] {
+        [
+            sample(title: "Pottery for Beginners", category: "Pottery", provider: "Clay Studio Bahrain",
+                   location: "Clay Studio, A'Ali", days: 3, hour: 13, length: 2, people: 2, price: 15,
+                   status: .confirmed, reference: "PH-48213"),
+            sample(title: "Sunset Kayak Tour", category: "Water sports", provider: "Gulf Paddle Co.",
+                   location: "Tubli Bay Marina", days: 9, hour: 17, length: 2.5, people: 1, price: 20,
+                   status: .confirmed, reference: "PH-48377"),
+            sample(title: "Glaze & Paint Night", category: "Arts & crafts", provider: "Clay Studio Bahrain",
+                   location: "Clay Studio, A'Ali", days: 5, hour: 16, length: 2, people: 2, price: 12,
+                   status: .waitlisted, reference: "PH-48402", waitlistPosition: 2),
+            sample(title: "Arabic Calligraphy Basics", category: "Arts & crafts", provider: "Al Riwaq Studio",
+                   location: "Al Riwaq Gallery, Adliya", days: -14, hour: 10, length: 2, people: 1, price: 12,
+                   status: .attended, reference: "PH-47710"),
+            sample(title: "Bahraini Cooking Class", category: "Cooking", provider: "Saffron Kitchen",
+                   location: "Saffron Kitchen, Adliya", days: -30, hour: 18, length: 3, people: 2, price: 18,
+                   status: .attended, reference: "PH-47302"),
+            sample(title: "Intro to Pearl Diving", category: "Water sports", provider: "Blue Reef Divers",
+                   location: "Muharraq Pearling Path", days: -20, hour: 8, length: 4, people: 1, price: 35,
+                   status: .cancelled, reference: "PH-47555")
+        ]
+    }
+
+    private static func sample(title: String, category: String, provider: String, location: String,
+                               days: Int, hour: Int, length: Double, people: Int, price: Double,
+                               status: BookingStatus, reference: String, waitlistPosition: Int? = nil) -> Booking {
+        let calendar = Calendar.current
+        let day = calendar.date(byAdding: .day, value: days, to: calendar.startOfDay(for: .now)) ?? .now
+        let start = calendar.date(bySettingHour: hour, minute: 0, second: 0, of: day) ?? day
+        let end = start.addingTimeInterval(length * 3600)
+
+        return Booking(
+            id: reference,
+            reference: reference,
+            activityId: title.lowercased().replacingOccurrences(of: " ", with: "-"),
+            activityTitle: title,
+            activityCategory: category,
+            providerName: provider,
+            location: location,
+            userId: "sample-user",
+            slotId: "\(reference)-slot",
+            startDate: start,
+            endDate: end,
+            people: people,
+            totalPrice: price * Double(people),
+            status: status,
+            paymentMethod: .payAtVenue,
+            waitlistPosition: waitlistPosition,
+            createdAt: .now
+        )
+    }
+}
