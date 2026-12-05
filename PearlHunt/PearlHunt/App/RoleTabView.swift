@@ -19,16 +19,22 @@ struct RoleTabView: View {
 struct ExplorerTabs: View {
     /// Shared by Discover and Map (F1), so both tabs show the same activities and saved hearts.
     @State private var discoveryStore = DiscoveryStore()
+    @State private var explorerLocation = ExplorerLocation()
 
     var body: some View {
         TabView {
             Tab("Discover", systemImage: "safari") { DiscoveryHomeView() }
-            Tab("Map", systemImage: "map") { TabPlaceholder(title: "Map", systemImage: "map") }
+            Tab("Map", systemImage: "map") { ExplorerMapView() }
             Tab("Feed", systemImage: "person.2") { SocialHomeView() }
             Tab("Profile", systemImage: "person.crop.circle") { ProfileHomeView() }   // includes Hobby Log
         }
         .tint(.phBrand)
         .environment(discoveryStore)
+        .environment(explorerLocation)
+        // Keep distances on every Explorer screen measured from the latest location or area.
+        .onChange(of: explorerLocation.revision, initial: true) {
+            discoveryStore.origin = explorerLocation.origin
+        }
     }
 }
 
