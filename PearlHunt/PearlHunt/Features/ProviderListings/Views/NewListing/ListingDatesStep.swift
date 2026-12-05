@@ -36,10 +36,10 @@ struct ListingDatesStep: View {
             }
         }
         .sheet(isPresented: $isAddingSlot) {
-            TimeSlotSheet(slot: model.suggestedSlot()) { model.addSlot($0) }
+            TimeSlotSheet(slot: model.suggestedSlot()) { slot, _ in model.addSlot(slot) }
         }
         .sheet(item: $editingSlot) { slot in
-            TimeSlotSheet(slot: slot, title: "Edit time slot", buttonTitle: "Save slot") { model.updateSlot($0) }
+            TimeSlotSheet(slot: slot, title: "Edit time slot", buttonTitle: "Save slot") { slot, _ in model.updateSlot(slot) }
         }
     }
 }

@@ -20,6 +20,7 @@ struct ProviderListingsHomeView: View {
                         StatTile(value: "\(store.visibleListings.count)", label: "listings")
                         StatTile(value: "\(store.bookingsThisWeek)", label: "bookings this week", highlighted: true)
                     }
+                    .redacted(reason: store.hasLoaded ? [] : .placeholder)
 
                     NavigationLink(value: ProviderRoute.newListing) {
                         Text("+ Create listing")
@@ -32,7 +33,7 @@ struct ProviderListingsHomeView: View {
                         .phOverline()
                         .padding(.top, PHSpacing.xxs)
 
-                    if store.isLoading && !store.hasLoaded {
+                    if !store.hasLoaded {
                         ProgressView()
                             .frame(maxWidth: .infinity)
                             .padding(.top, PHSpacing.xl)
@@ -104,6 +105,7 @@ enum ProviderRoute: Hashable {
     case editListing(String, fixItemId: String?)
     case rejectedListing(String)
     case session(String)
+    case listingSlots(String)
 
     @ViewBuilder
     var destination: some View {
@@ -118,6 +120,8 @@ enum ProviderRoute: Hashable {
             RejectedListingView(listingId: id)
         case .session(let id):
             SessionDetailView(slotId: id)
+        case .listingSlots(let id):
+            ListingSlotsView(listingId: id)
         case .messages:
             // F6 (Messaging) owns this screen; its placeholder content is shown until it's ready.
             PlaceholderContent(systemImage: "bubble.left.and.bubble.right")

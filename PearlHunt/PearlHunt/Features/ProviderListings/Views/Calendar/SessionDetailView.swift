@@ -9,6 +9,7 @@ struct SessionDetailView: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var showMoveDialog = false
+    @State private var showScanner = false
     @State private var newStart = Date.now
     @State private var isMoving = false
     @State private var showMovedSummary = false
@@ -107,6 +108,10 @@ struct SessionDetailView: View {
             }
 
             BottomActionBar {
+                PHButton("Scan booking QR", kind: .dark) { showScanner = true }
+                    .fullScreenCover(isPresented: $showScanner) {
+                        QRCheckInView(slotId: slotId)
+                    }
                 PHButton("Change time slot", kind: .secondary) {
                     newStart = moveOptions(for: slot).first ?? slot.startDate
                     showMoveDialog = true
@@ -128,7 +133,7 @@ struct SessionDetailView: View {
 
     private func moveDialog(_ slot: ListingSlot, bookedPeople: Int) -> some View {
         PHDialogCard(systemImage: "exclamationmark.triangle", iconTint: .phWarning, iconBackground: .phWarningTint,
-                     title: "Move this session to \(ProviderDateFormat.time(newStart))?",
+                     title: "Move this session to \(moveTargetText(from: slot))?",
                      message: "\(bookedPeople) booked explorers will get an in-app alert. They can accept the new time, pick another slot, or cancel for a full refund. Waitlisted people keep their place.",
                      alignment: .leading) {
             VStack(alignment: .leading, spacing: 6) {
@@ -170,14 +175,24 @@ struct SessionDetailView: View {
         }
     }
 
-    /// Other start times on the same day, every 30 minutes from 07:00 to 21:00.
+    /// "16:00" for the same day, or "Sun 6 Dec • 07:00" when the new time is on another day.
+    private func moveTargetText(from slot: ListingSlot) -> String {
+        Calendar.current.isDate(newStart, inSameDayAs: slot.startDate)
+            ? ProviderDateFormat.time(newStart)
+            : ProviderDateFormat.session(newStart)
+    }
+
+    /// Start times on the session's day and the day after, every 30 minutes from 07:00 to 21:00.
+    /// Times that have already passed, and the current time, are left out.
     private func moveOptions(for slot: ListingSlot) -> [Date] {
         let calendar = Calendar.current
         let day = calendar.startOfDay(for: slot.startDate)
-        return stride(from: 7 * 60, through: 21 * 60, by: 30).compactMap { minutes in
-            calendar.date(byAdding: .minute, value: minutes, to: day)
+        return (0...1).flatMap { dayOffset in
+            stride(from: 7 * 60, through: 21 * 60, by: 30).compactMap { minutes in
+                calendar.date(byAdding: .minute, value: dayOffset * 24 * 60 + minutes, to: day)
+            }
         }
-        .filter { $0 != slot.startDate }
+        .filter { $0 != slot.startDate && $0 > .now }
     }
 
     // MARK: Actions
@@ -295,7 +310,8 @@ struct RequestRow: View {
                     .font(.phHeadline)
                     .foregroundStyle(Color.phInk)
                     .lineLimit(1)
-                Text("\(request.spotsText) • request")
+                    .minimumScaleFactor(0.8)
+                Text(request.spotsText)
                     .font(.phFootnote)
                     .foregroundStyle(Color.phInk2)
                     .lineLimit(1)
@@ -312,7 +328,9 @@ struct RequestRow: View {
             Text(title)
                 .font(.phCallout)
                 .foregroundStyle(filled ? Color.white : Color.phInk)
-                .padding(.horizontal, 14)
+                .lineLimit(1)
+                .fixedSize()
+                .padding(.horizontal, 12)
                 .frame(minHeight: 40)
                 .background(filled ? Color.phBrand : Color.phSurface,
                             in: RoundedRectangle(cornerRadius: PHRadius.s, style: .continuous))

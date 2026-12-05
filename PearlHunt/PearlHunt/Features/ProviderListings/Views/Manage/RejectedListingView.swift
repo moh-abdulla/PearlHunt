@@ -26,6 +26,7 @@ struct RejectedListingView: View {
             if let status = store.listing(id: listingId)?.status {
                 ToolbarItem(placement: .topBarTrailing) {
                     ListingStatusTag(status: status)
+                        .fixedSize()
                 }
                 .sharedBackgroundVisibility(.hidden)
             }

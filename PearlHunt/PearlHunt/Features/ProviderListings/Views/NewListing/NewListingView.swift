@@ -36,7 +36,6 @@ struct NewListingView: View {
         .phScreenBackground()
         .navigationTitle("New listing")
         .toolbarTitleDisplayMode(.inlineLarge)
-        .navigationBarBackButtonHidden(model.step == 4)
         .toolbar(.hidden, for: .tabBar)
     }
 

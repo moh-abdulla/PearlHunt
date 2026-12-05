@@ -35,7 +35,8 @@ struct SlotDraftRow: View {
                 Image(systemName: "xmark")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Color.phInk2)
-                    .frame(width: 32, height: 32)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Remove slot")
@@ -48,16 +49,20 @@ struct SlotDraftRow: View {
 struct TimeSlotSheet: View {
     let title: String
     let buttonTitle: String
-    let onSave: (SlotDraft) -> Void
+    /// Shows the "Repeat every Saturday" switch (used when adding slots to a live listing).
+    let allowsRepeat: Bool
+    let onSave: (SlotDraft, _ repeatWeekly: Bool) -> Void
 
     @Environment(\.dismiss) private var dismiss
     @State private var slot: SlotDraft
     @State private var spotsText: String
+    @State private var repeatWeekly = false
 
     init(slot: SlotDraft, title: String = "Add time slot", buttonTitle: String = "Add slot",
-         onSave: @escaping (SlotDraft) -> Void) {
+         allowsRepeat: Bool = false, onSave: @escaping (SlotDraft, _ repeatWeekly: Bool) -> Void) {
         self.title = title
         self.buttonTitle = buttonTitle
+        self.allowsRepeat = allowsRepeat
         self.onSave = onSave
         _slot = State(initialValue: slot)
         _spotsText = State(initialValue: "\(slot.capacity)")
@@ -85,17 +90,33 @@ struct TimeSlotSheet: View {
 
             PHTextField("Spots", text: $spotsText, systemImage: "person.2", prompt: "8", keyboard: .numberPad)
 
+            if allowsRepeat {
+                Toggle("Repeat every \(weekdayName)", isOn: $repeatWeekly)
+                    .font(.phHeadline)
+                    .foregroundStyle(Color.phInk)
+                    .tint(Color.phBrand)
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 52)
+                    .background(Color.phBackground, in: RoundedRectangle(cornerRadius: PHRadius.m, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: PHRadius.m, style: .continuous).strokeBorder(Color.phLine))
+            }
+
             PHButton(buttonTitle) {
                 slot.capacity = spots ?? slot.capacity
-                onSave(slot)
+                onSave(slot, repeatWeekly)
                 dismiss()
             }
             .disabled(!isValid)
         }
         .padding(PHSpacing.l)
-        .presentationDetents([.height(400)])
+        .presentationDetents([.height(allowsRepeat ? 470 : 400)])
         .presentationDragIndicator(.visible)
         .presentationBackground(Color.phSurface)
+    }
+
+    /// "Saturday" for a slot that starts on a Saturday.
+    private var weekdayName: String {
+        slot.start.formatted(.dateTime.weekday(.wide).locale(Locale(identifier: "en_GB")))
     }
 
     private func timeField(_ label: String, selection: Binding<Date>) -> some View {

@@ -190,12 +190,17 @@ final class ProviderStore {
     }
 
     /// Ticks an explorer off as attended (or undoes it).
+    /// The checkbox updates straight away and is put back if saving fails.
     func setAttended(_ booking: SlotBooking, _ attended: Bool) async throws {
         guard let id = booking.id else { return }
-        if !isUsingSampleData {
-            try await slotService.setAttended(bookingId: id, attended)
-        }
         updateBooking(id: id, slotId: booking.slotId) { $0.status = attended ? "attended" : "confirmed" }
+        guard !isUsingSampleData else { return }
+        do {
+            try await slotService.setAttended(bookingId: id, attended)
+        } catch {
+            updateBooking(id: id, slotId: booking.slotId) { $0.status = attended ? "confirmed" : "attended" }
+            throw error
+        }
     }
 
     /// Accepts a booking request: creates a confirmed booking and takes the spots from the session.
@@ -254,6 +259,57 @@ final class ProviderStore {
         slots.sort { $0.startDate < $1.startDate }
     }
 
+    /// Adds a time slot to an existing listing. With `repeatWeekly`, the same slot is also
+    /// added on the same weekday for the next seven weeks.
+    func addSlot(_ draft: SlotDraft, to listing: Listing, repeatWeekly: Bool) async throws {
+        guard let listingId = listing.id else { return }
+        let existing = slots.filter { $0.activityId == listingId }
+        let overlaps = { (start: Date, end: Date) in
+            existing.contains { $0.startDate < end && start < $0.endDate }
+        }
+        guard !overlaps(draft.start, draft.end) else { throw ProviderStoreError.slotClash }
+
+        let weeks = repeatWeekly ? 8 : 1
+        let calendar = Calendar.current
+        var newSlots: [ListingSlot] = (0..<weeks).compactMap { week in
+            guard let start = calendar.date(byAdding: .weekOfYear, value: week, to: draft.start),
+                  let end = calendar.date(byAdding: .weekOfYear, value: week, to: draft.end),
+                  !overlaps(start, end) else { return nil }   // repeats skip weeks that already have a session then
+            return ListingSlot(id: nil, activityId: listingId, activityTitle: listing.title, providerId: providerId,
+                               startDate: start, endDate: end, capacity: draft.capacity,
+                               bookedCount: 0, waitlistCount: 0)
+        }
+        if isUsingSampleData {
+            for index in newSlots.indices { newSlots[index].id = UUID().uuidString }
+        } else {
+            newSlots = try await slotService.addSlots(newSlots)
+        }
+        slots = (slots + newSlots).sorted { $0.startDate < $1.startDate }
+    }
+
+    /// Removes a session. Only allowed while nobody has booked it.
+    func deleteSlot(_ slot: ListingSlot) async throws {
+        guard let id = slot.id, slot.bookedCount == 0 else { return }
+        if !isUsingSampleData {
+            try await slotService.deleteSlot(id: id)
+        }
+        slots.removeAll { $0.id == id }
+    }
+
+    /// Checks an explorer in from their booking QR code (which holds the booking reference).
+    /// Returns the booking, or nil when the code doesn't belong to this session.
+    func checkIn(reference: String, slotId: String) async throws -> SlotBooking? {
+        let code = reference.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        guard var booking = bookings(forSlot: slotId).first(where: { $0.reference.uppercased() == code }) else {
+            return nil
+        }
+        if !booking.isAttended {
+            try await setAttended(booking, true)
+            booking.status = "attended"
+        }
+        return booking
+    }
+
     private func updateBooking(id: String, slotId: String, _ change: (inout SlotBooking) -> Void) {
         guard let index = bookingsBySlot[slotId]?.firstIndex(where: { $0.id == id }) else { return }
         change(&bookingsBySlot[slotId]![index])
@@ -276,10 +332,12 @@ final class ProviderStore {
 
 enum ProviderStoreError: LocalizedError {
     case notEnoughSpots
+    case slotClash
 
     var errorDescription: String? {
         switch self {
         case .notEnoughSpots: "There aren't enough spots left in this session."
+        case .slotClash: "This time overlaps another session of the same listing."
         }
     }
 }

@@ -61,6 +61,13 @@ struct ManageListingView: View {
                     }
                     .buttonStyle(PHButtonStyle(kind: .secondary))
 
+                    NavigationLink(value: ProviderRoute.listingSlots(listingId)) {
+                        Text("Manage dates & slots")
+                            .font(.phButton)
+                            .frame(maxWidth: .infinity, minHeight: 52)
+                    }
+                    .buttonStyle(PHButtonStyle(kind: .secondary))
+
                     Button {
                         showArchiveDialog = true
                     } label: {
