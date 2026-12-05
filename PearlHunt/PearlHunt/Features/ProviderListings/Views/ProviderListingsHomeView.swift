@@ -42,7 +42,14 @@ struct ProviderListingsHomeView: View {
                                        message: "Create your first listing and it will show up here once it's sent for review.")
                     } else {
                         ForEach(store.visibleListings) { listing in
-                            ListingRow(listing: listing)
+                            if let id = listing.id {
+                                // Rejected listings open the fix-and-resubmit screen; the rest open Manage listing.
+                                NavigationLink(value: listing.status == .rejected ? ProviderRoute.rejectedListing(id)
+                                                                                  : ProviderRoute.manageListing(id)) {
+                                    ListingRow(listing: listing)
+                                }
+                                .buttonStyle(.plain)
+                            }
                         }
                     }
                 }
@@ -93,12 +100,21 @@ struct ProviderListingsHomeView: View {
 enum ProviderRoute: Hashable {
     case messages
     case newListing
+    case manageListing(String)
+    case editListing(String, fixItemId: String?)
+    case rejectedListing(String)
 
     @ViewBuilder
     var destination: some View {
         switch self {
         case .newListing:
             NewListingView()
+        case .manageListing(let id):
+            ManageListingView(listingId: id)
+        case .editListing(let id, let fixItemId):
+            EditListingView(listingId: id, fixItemId: fixItemId)
+        case .rejectedListing(let id):
+            RejectedListingView(listingId: id)
         case .messages:
             // F6 (Messaging) owns this screen; its placeholder content is shown until it's ready.
             PlaceholderContent(systemImage: "bubble.left.and.bubble.right")

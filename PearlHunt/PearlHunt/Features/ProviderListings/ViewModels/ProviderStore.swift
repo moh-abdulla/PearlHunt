@@ -109,6 +109,60 @@ final class ProviderStore {
         slots = (slots + linked).sorted { $0.startDate < $1.startDate }
     }
 
+    /// Saves edits to a listing. Changing the title, price or photos of a live listing sends it
+    /// back to the admin for a re-check (status Pending). Existing bookings keep their price.
+    /// `fixItemId` marks the admin's fix-it item as done when the edit was opened from it.
+    func saveEdits(_ edited: Listing, fixItemId: String? = nil) async throws {
+        guard let index = listings.firstIndex(where: { $0.id == edited.id }) else { return }
+        let original = listings[index]
+        var updated = edited
+
+        if let fixItemId, let itemIndex = updated.fixItems?.firstIndex(where: { $0.id == fixItemId }) {
+            updated.fixItems?[itemIndex].isDone = true
+        }
+        let needsRecheck = original.title != updated.title
+            || original.pricePerPerson != updated.pricePerPerson
+            || original.photoURLs != updated.photoURLs
+        if original.status == .approved && needsRecheck {
+            updated.status = .pending
+            updated.submittedAt = .now
+        }
+
+        if !isUsingSampleData {
+            try await listingService.updateListing(updated)
+            if original.title != updated.title, let id = updated.id {
+                try await slotService.renameSlots(activityId: id, to: updated.title)
+            }
+        }
+        listings[index] = updated
+        if original.title != updated.title {
+            for slotIndex in slots.indices where slots[slotIndex].activityId == updated.id {
+                slots[slotIndex].activityTitle = updated.title
+            }
+        }
+    }
+
+    /// Hides a listing from Explorers. Existing bookings stay active.
+    func archive(_ listing: Listing) async throws {
+        try await setStatus(.archived, for: listing)
+    }
+
+    /// Sends a rejected listing back to the admin queue after it was fixed.
+    func resubmit(_ listing: Listing) async throws {
+        try await setStatus(.pending, for: listing)
+        if let index = listings.firstIndex(where: { $0.id == listing.id }) {
+            listings[index].submittedAt = .now
+        }
+    }
+
+    private func setStatus(_ status: ListingStatus, for listing: Listing) async throws {
+        guard let id = listing.id, let index = listings.firstIndex(where: { $0.id == id }) else { return }
+        if !isUsingSampleData {
+            try await listingService.updateStatus(listingId: id, to: status)
+        }
+        listings[index].status = status
+    }
+
     private func useSampleData() {
         let sample = ProviderSampleData.make(providerId: providerId, providerName: providerName)
         listings = sample.listings

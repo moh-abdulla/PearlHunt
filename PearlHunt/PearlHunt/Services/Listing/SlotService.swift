@@ -34,6 +34,17 @@ struct SlotService {
         return saved
     }
 
+    /// Keeps the title stored on each slot in sync after a listing is renamed.
+    func renameSlots(activityId: String, to title: String) async throws {
+        let snapshot = try await slots.whereField("activityId", isEqualTo: activityId).getDocuments()
+        guard !snapshot.documents.isEmpty else { return }
+        let batch = db.batch()
+        for document in snapshot.documents {
+            batch.updateData(["activityTitle": title], forDocument: document.reference)
+        }
+        try await batch.commit()
+    }
+
     func deleteSlot(id: String) async throws {
         try await slots.document(id).delete()
     }
