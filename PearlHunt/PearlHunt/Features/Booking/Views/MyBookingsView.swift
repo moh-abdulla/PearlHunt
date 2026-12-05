@@ -89,7 +89,7 @@ struct BookingCard: View {
         }
     }
 
-    // buttons are wired up in sprint 2/3
+    // buttons are wired up in future sprint
     @ViewBuilder
     private var actions: some View {
         switch tab {
@@ -112,7 +112,7 @@ struct BookingCard: View {
     }
 }
 
-// smaller than PHButton so three fit on one row
+// this is smaller than the PHButton so three fit on one row
 private struct CardButton: View {
     let title: String
     var isPrimary = false
