@@ -40,3 +40,39 @@ enum EntryVisibility: String, Codable, CaseIterable {
         }
     }
 }
+
+// made some sample data until the entries come from firestore itself
+extension HobbyEntry {
+    static var samples: [HobbyEntry] {
+        [
+            sample(title: "Pottery for Beginners", category: "Pottery", days: -2,
+                   notes: "Made two bowls on the wheel, one came out a bit wonky but I love it.",
+                   visibility: .friends),
+            sample(title: "Arabic Calligraphy Basics", category: "Arts & crafts", days: -14,
+                   notes: "Learned the Naskh basics. Harder than it looks!", visibility: .everyone),
+            sample(title: "Sunset Kayak Tour", category: "Water sports", days: -21,
+                   notes: "Saw herons in the mangroves. Bring water next time.", visibility: .everyone),
+            sample(title: "Bahraini Cooking Class", category: "Cooking", days: -30,
+                   notes: "Machboos and luqaimat. Took the recipe card home.", visibility: .onlyMe),
+            sample(title: "Glaze & Paint Night", category: "Arts & crafts", days: -45,
+                   notes: "Painted a mug for mum.", visibility: .friends)
+        ]
+    }
+
+    private static func sample(title: String, category: String, days: Int,
+                               notes: String, visibility: EntryVisibility) -> HobbyEntry {
+        let date = Calendar.current.date(byAdding: .day, value: days, to: .now) ?? .now
+        return HobbyEntry(
+            id: UUID().uuidString,
+            userId: "sample-user",
+            title: title,
+            category: category,
+            date: date,
+            notes: notes,
+            photoURL: nil,
+            visibility: visibility,
+            bookingId: nil,
+            createdAt: date
+        )
+    }
+}
