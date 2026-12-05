@@ -53,6 +53,8 @@ struct ActivityDetailView: View {
                             Label(locationLine(listing), systemImage: "mappin.and.ellipse")
                                 .foregroundStyle(Color.phInk2)
                             Spacer()
+                            NavigationLink("Directions", value: DiscoveryRoute.directions(listingId))
+                                .foregroundStyle(Color.phBrand)
                         }
                         .font(.phSubhead)
                     }

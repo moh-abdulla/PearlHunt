@@ -12,6 +12,8 @@ enum DiscoveryRoute: Hashable {
     case reviews(String)
     case booking(String)
     case search(DiscoverCategory?, opensFilters: Bool)
+    case directions(String)
+    case planOuting
 
     @ViewBuilder
     var destination: some View {
@@ -38,6 +40,10 @@ enum DiscoveryRoute: Hashable {
                 .navigationTitle("Book")
         case .search(let category, let opensFilters):
             SearchView(category: category, opensFilters: opensFilters)
+        case .directions(let id):
+            DirectionsView(listingId: id)
+        case .planOuting:
+            PlanOutingView()
         case .notifications:
             PlaceholderContent(systemImage: "bell")
                 .navigationTitle("Notifications")

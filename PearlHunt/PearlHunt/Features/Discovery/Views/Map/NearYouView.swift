@@ -18,6 +18,19 @@ struct NearYouView: View {
             .sorted { $0.1 < $1.1 }
     }
 
+    /// Fits the explorer and their three nearest activities.
+    private var previewRegion: MKCoordinateRegion {
+        let points = [origin] + sorted.prefix(3).map(\.listing.coordinate)
+        let latitudes = points.map(\.latitude)
+        let longitudes = points.map(\.longitude)
+        let centre = CLLocationCoordinate2D(latitude: (latitudes.max()! + latitudes.min()!) / 2,
+                                            longitude: (longitudes.max()! + longitudes.min()!) / 2)
+        let span = max(latitudes.max()! - latitudes.min()!, longitudes.max()! - longitudes.min()!) * 2.2
+        // Nudge the camera up a little so pins (which point down) aren't cut off at the top.
+        let lifted = CLLocationCoordinate2D(latitude: centre.latitude + span * 0.08, longitude: centre.longitude)
+        return .around(lifted, span: max(span, 0.03))
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: PHSpacing.s) {
@@ -39,7 +52,7 @@ struct NearYouView: View {
                 }
                 .padding(.top, PHSpacing.s)
 
-                Map(initialPosition: .region(.around(origin, span: 0.05)), interactionModes: []) {
+                Map(initialPosition: .region(previewRegion), interactionModes: []) {
                     if location.isAuthorized && location.searchedArea == nil {
                         UserAnnotation()
                     } else {
@@ -50,6 +63,7 @@ struct NearYouView: View {
                         Annotation("", coordinate: item.listing.coordinate, anchor: .bottom) {
                             ActivityMapPin(category: item.listing.categoryKind)
                                 .scaleEffect(0.75)
+                                .accessibilityLabel(item.listing.title)
                         }
                         .annotationTitles(.hidden)
                     }
@@ -59,7 +73,7 @@ struct NearYouView: View {
                 .clipShape(RoundedRectangle(cornerRadius: PHRadius.l, style: .continuous))
                 .accessibilityLabel("Map of activities near you")
 
-                Text("Sorted by distance").phOverline()
+                Text(category.map { "Sorted by distance • \($0.rawValue)" } ?? "Sorted by distance").phOverline()
                     .padding(.top, PHSpacing.xs)
 
                 ForEach(sorted, id: \.listing.id) { item in

@@ -123,6 +123,7 @@ struct SearchView: View {
                                 .font(.system(size: 13, weight: .semibold))
                                 .foregroundStyle(Color.phInk3)
                                 .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Remove \(term)")
@@ -197,17 +198,18 @@ struct SearchView: View {
     private func submittedResults(_ results: [Listing]) -> some View {
         HStack(spacing: PHSpacing.xs) {
             Button { showFilters = true } label: {
-                Text("Filters")
+                Text(model.filters.isEmpty ? "Filters" : "Filters • \(model.filters.chips.count)")
                     .font(.phCallout)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(model.filters.isEmpty ? Color.phInk : .white)
                     .padding(.horizontal, 16)
                     .frame(minHeight: 40)
-                    .background(Color.phInk, in: Capsule())
+                    .background(model.filters.isEmpty ? Color.phSurface : Color.phInk, in: Capsule())
+                    .overlay(Capsule().strokeBorder(model.filters.isEmpty ? Color.phLine : .clear))
             }
             .buttonStyle(.plain)
             Button { showSort = true } label: {
                 HStack(spacing: 4) {
-                    Text("Sort: \(model.sort == .priceLowToHigh ? "Price" : model.sort.rawValue)")
+                    Text("Sort: \(model.sort == .priceLowToHigh ? "Price ↑" : model.sort.rawValue)")
                     Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold))
                 }
                 .font(.phCallout)
@@ -281,15 +283,18 @@ struct SearchView: View {
             Text("No results found")
                 .font(.phTitle2)
                 .foregroundStyle(Color.phInk)
-            Text("Try removing some filters or searching for a different word.")
+            Text(model.filters.isEmpty ? "Try searching for a different word."
+                                       : "Try removing some filters or searching for a different word.")
                 .font(.phSubhead)
                 .foregroundStyle(Color.phInk2)
                 .multilineTextAlignment(.center)
-            PHButton("Clear filters") {
-                withAnimation(.snappy) { model.clearFilters() }
+            if !model.filters.isEmpty {
+                PHButton("Clear filters") {
+                    withAnimation(.snappy) { model.clearFilters() }
+                }
+                .frame(maxWidth: 200)
+                .padding(.top, PHSpacing.xs)
             }
-            .frame(maxWidth: 200)
-            .padding(.top, PHSpacing.xs)
         }
         .frame(maxWidth: .infinity)
         .padding(.top, 100)

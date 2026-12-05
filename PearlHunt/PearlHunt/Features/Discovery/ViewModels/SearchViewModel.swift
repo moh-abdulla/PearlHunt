@@ -141,7 +141,7 @@ final class SearchViewModel {
     }
 
     private func matchesKeyword(_ listing: Listing, _ term: String) -> Bool {
-        let fields = [listing.title, listing.category, listing.locationName, listing.providerName, listing.description]
+        let fields = [listing.title, listing.category, listing.locationName, listing.providerName]
         let words = term.split(separator: " ").map(String.init)
         // Every word must appear somewhere, so "pottery aali" still finds Pottery for Beginners in A'Ali.
         return words.allSatisfy { word in

@@ -116,7 +116,15 @@ extension ExplorerLocation: CLLocationManagerDelegate {
 @MainActor
 @Observable
 final class PlaceSuggestions: NSObject, MKLocalSearchCompleterDelegate {
-    private(set) var results: [MKLocalSearchCompletion] = []
+    struct Suggestion: Identifiable {
+        let id = UUID()
+        let title: String
+        let subtitle: String
+        let place: ExplorerLocation.Place
+    }
+
+    private(set) var results: [Suggestion] = []
+    private var lookup: Task<Void, Never>?
     private let completer = MKLocalSearchCompleter()
 
     override init() {
@@ -124,19 +132,40 @@ final class PlaceSuggestions: NSObject, MKLocalSearchCompleterDelegate {
         completer.delegate = self
         completer.resultTypes = [.address, .pointOfInterest]
         completer.region = MKCoordinateRegion(center: .bahrain, span: MKCoordinateSpan(latitudeDelta: 0.7, longitudeDelta: 0.7))
+        completer.regionPriority = .required      // only places in Bahrain
     }
 
     func update(query: String) {
         if query.trimmingCharacters(in: .whitespaces).isEmpty {
+            lookup?.cancel()
             results = []
         } else {
             completer.queryFragment = query
         }
     }
 
+    /// MapKit can still suggest places abroad (e.g. "Saarland, Germany"), so each suggestion
+    /// is looked up and only the ones inside Bahrain are kept.
     nonisolated func completerDidUpdateResults(_ completer: MKLocalSearchCompleter) {
-        let found = completer.results
-        Task { @MainActor in self.results = Array(found.prefix(6)) }
+        let found = Array(completer.results.prefix(8))
+        Task { @MainActor in
+            self.lookup?.cancel()
+            self.lookup = Task {
+                var kept: [Suggestion] = []
+                for completion in found {
+                    guard !Task.isCancelled else { return }
+                    if let place = await Self.resolve(completion), Self.isInBahrain(place.coordinate) {
+                        kept.append(Suggestion(title: completion.title, subtitle: completion.subtitle, place: place))
+                    }
+                }
+                guard !Task.isCancelled else { return }
+                self.results = Array(kept.prefix(6))
+            }
+        }
+    }
+
+    static func isInBahrain(_ coordinate: CLLocationCoordinate2D) -> Bool {
+        (25.5...26.4).contains(coordinate.latitude) && (50.3...50.9).contains(coordinate.longitude)
     }
 
     nonisolated func completer(_ completer: MKLocalSearchCompleter, didFailWithError error: Error) {}
@@ -154,6 +183,7 @@ final class PlaceSuggestions: NSObject, MKLocalSearchCompleterDelegate {
         let request = MKLocalSearch.Request()
         request.naturalLanguageQuery = text + ", Bahrain"
         request.region = MKCoordinateRegion(center: .bahrain, span: MKCoordinateSpan(latitudeDelta: 0.8, longitudeDelta: 0.8))
+        request.regionPriority = .required
         guard let item = try? await MKLocalSearch(request: request).start().mapItems.first else { return nil }
         let coordinate = item.location.coordinate
         return ExplorerLocation.Place(name: item.name ?? text, latitude: coordinate.latitude, longitude: coordinate.longitude)

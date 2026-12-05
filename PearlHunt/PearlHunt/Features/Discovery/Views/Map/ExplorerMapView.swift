@@ -123,6 +123,7 @@ struct ExplorerMapView: View {
                     Annotation("", coordinate: cluster.coordinate) {
                         ClusterBubble(count: cluster.listings.count)
                             .onTapGesture {
+                                resultsCentre = cluster.coordinate
                                 withAnimation(.smooth) { position = .region(cluster.region) }
                             }
                             .accessibilityAddTraits(.isButton)
@@ -196,6 +197,16 @@ struct ExplorerMapView: View {
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             } else {
                 HStack {
+                    NavigationLink(value: DiscoveryRoute.planOuting) {
+                        Label("Plan outing", systemImage: "location.north")
+                            .font(.phCallout)
+                            .foregroundStyle(Color.phInk)
+                            .padding(.horizontal, 18)
+                            .frame(minHeight: 44)
+                            .background(Color.phSurface, in: Capsule())
+                            .shadow(color: .black.opacity(0.12), radius: 8, y: 2)
+                    }
+                    .buttonStyle(.plain)
                     Spacer()
                     Button(action: nearMe) {
                         Label("Near me", systemImage: "location")
@@ -219,6 +230,7 @@ struct ExplorerMapView: View {
     private func centreOnUserOnce() {
         guard !hasCentredOnUser, let coordinate = location.userCoordinate else { return }
         hasCentredOnUser = true
+        resultsCentre = coordinate
         withAnimation(.smooth) { position = .region(.around(coordinate, span: 0.12)) }
     }
 

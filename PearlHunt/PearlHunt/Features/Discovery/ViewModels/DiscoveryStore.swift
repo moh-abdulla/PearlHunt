@@ -30,10 +30,9 @@ final class DiscoveryStore {
         uid = user?.id
         if phase != .loaded { phase = .loading }
         do {
-            async let fetchedListings = service.fetchApprovedListings()
-            async let fetchedSlots = service.fetchUpcomingSlots()
-            listings = Self.removingDuplicates(try await fetchedListings)
-            slots = try await fetchedSlots
+            // Listings first: on the very first load this also writes the sample catalog and its sessions.
+            listings = Self.removingDuplicates(try await service.fetchApprovedListings())
+            slots = try await service.fetchUpcomingSlots()
             if let uid {
                 savedIds = (try? await service.fetchSavedIds(uid: uid)) ?? savedIds
             }
@@ -85,7 +84,7 @@ final class DiscoveryStore {
     /// The categories of saved activities, most common first.
     var favouriteCategories: [ActivityCategory] {
         let counts = Dictionary(grouping: savedListings, by: \.categoryKind).mapValues(\.count)
-        return counts.sorted { $0.value > $1.value }.map(\.key)
+        return counts.sorted { $0.value == $1.value ? $0.key.rawValue < $1.key.rawValue : $0.value > $1.value }.map(\.key)
     }
 
     func listings(byProvider providerId: String) -> [Listing] {

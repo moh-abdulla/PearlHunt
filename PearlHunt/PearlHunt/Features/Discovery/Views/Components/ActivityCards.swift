@@ -206,15 +206,24 @@ struct CategoryChipRow: View {
     let onSelect: (DiscoverCategory?) -> Void
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: PHSpacing.xs) {
-                ChipView("All", isSelected: selected == nil) { onSelect(nil) }
-                ForEach(categories) { category in
-                    ChipView(category.rawValue, isSelected: selected == category) { onSelect(category) }
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: PHSpacing.xs) {
+                    ChipView("All", isSelected: selected == nil) { onSelect(nil) }
+                        .id("all")
+                    ForEach(categories) { category in
+                        ChipView(category.rawValue, isSelected: selected == category) { onSelect(category) }
+                            .id(category.id)
+                    }
                 }
+                .padding(.horizontal, PHSpacing.l)
             }
-            .padding(.horizontal, PHSpacing.l)
+            .scrollClipDisabled()
+            // Keep the selected chip in view, e.g. "Outdoors" at the far end.
+            .onAppear { proxy.scrollTo(selected?.id ?? "all", anchor: .center) }
+            .onChange(of: selected) {
+                withAnimation(.snappy) { proxy.scrollTo(selected?.id ?? "all", anchor: .center) }
+            }
         }
-        .scrollClipDisabled()
     }
 }
