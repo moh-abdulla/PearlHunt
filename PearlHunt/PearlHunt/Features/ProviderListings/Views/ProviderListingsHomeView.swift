@@ -1,14 +1,106 @@
 import SwiftUI
 
 /// F2 · Provider Listing & Event Calendar — Jassim Thamer
-/// Starting screen for this feature. Replace the placeholder with your real screen.
+/// Provider Dashboard: two counters, the Create listing button and every listing with its status.
 struct ProviderListingsHomeView: View {
+    @Environment(SessionStore.self) private var session
+    @Environment(ProviderStore.self) private var store
+
     var body: some View {
-        TabPlaceholder(title: "Dashboard", systemImage: "square.grid.2x2")
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: PHSpacing.m) {
+                    header
+
+                    if let message = store.errorMessage {
+                        MessageBanner(text: message, style: .info)
+                    }
+
+                    HStack(spacing: PHSpacing.s) {
+                        StatTile(value: "\(store.visibleListings.count)", label: "listings")
+                        StatTile(value: "\(store.bookingsThisWeek)", label: "bookings this week", highlighted: true)
+                    }
+
+                    PHButton("+ Create listing") {}
+
+                    Text("My listings")
+                        .phOverline()
+                        .padding(.top, PHSpacing.xxs)
+
+                    if store.isLoading && !store.hasLoaded {
+                        ProgressView()
+                            .frame(maxWidth: .infinity)
+                            .padding(.top, PHSpacing.xl)
+                    } else if store.visibleListings.isEmpty {
+                        EmptyStateView(systemImage: "square.grid.2x2",
+                                       title: "No listings yet",
+                                       message: "Create your first listing and it will show up here once it's sent for review.")
+                    } else {
+                        ForEach(store.visibleListings) { listing in
+                            ListingRow(listing: listing)
+                        }
+                    }
+                }
+                .padding(.horizontal, PHSpacing.l)
+                .padding(.bottom, PHSpacing.xl)
+            }
+            .phScreenBackground()
+            .toolbar(.hidden, for: .navigationBar)
+            .refreshable { await store.load(for: session.currentUser) }
+            .task {
+                if !store.hasLoaded { await store.load(for: session.currentUser) }
+            }
+            .navigationDestination(for: ProviderRoute.self) { route in
+                route.destination
+            }
+        }
+    }
+
+    private var header: some View {
+        HStack(alignment: .center) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(store.providerName)
+                    .font(.phSubhead)
+                    .foregroundStyle(Color.phInk2)
+                Text("Dashboard")
+                    .font(.phDisplay)
+                    .foregroundStyle(Color.phInk)
+            }
+            Spacer()
+            NavigationLink(value: ProviderRoute.messages) {
+                Image(systemName: "envelope")
+                    .font(.system(size: 17, weight: .medium))
+                    .foregroundStyle(Color.phInk)
+                    .frame(width: 44, height: 44)
+                    .background(Color.phSurface, in: Circle())
+                    .overlay(Circle().strokeBorder(Color.phLine))
+                    .overlay(alignment: .topTrailing) {
+                        Circle().fill(Color.phBrand).frame(width: 9, height: 9).offset(x: -8, y: 8)
+                    }
+            }
+            .accessibilityLabel("Messages")
+        }
+        .padding(.top, PHSpacing.s)
+    }
+}
+
+/// Every screen a provider can push onto a navigation stack.
+enum ProviderRoute: Hashable {
+    case messages
+
+    @ViewBuilder
+    var destination: some View {
+        switch self {
+        case .messages:
+            // F6 (Messaging) owns this screen; its placeholder content is shown until it's ready.
+            PlaceholderContent(systemImage: "bubble.left.and.bubble.right")
+                .navigationTitle("Messages")
+        }
     }
 }
 
 #Preview {
     ProviderListingsHomeView()
         .environment(SessionStore())
+        .environment(ProviderStore())
 }

@@ -29,6 +29,9 @@ struct ExplorerTabs: View {
 }
 
 struct ProviderTabs: View {
+    /// Shared by Dashboard and Calendar (F2), so both tabs show the same listings and slots.
+    @State private var providerStore = ProviderStore()
+
     var body: some View {
         TabView {
             Tab("Dashboard", systemImage: "square.grid.2x2") { ProviderListingsHomeView() }
@@ -37,6 +40,7 @@ struct ProviderTabs: View {
             Tab("Account", systemImage: "person.crop.circle") { ProfileHomeView() }
         }
         .tint(.phBrand)
+        .environment(providerStore)
     }
 }
 
