@@ -95,7 +95,7 @@ struct EventCalendarView: View {
                 ForEach(days, id: \.self) { day in
                     Text(ProviderDateFormat.dayHeading(day)).phOverline()
                     ForEach(slots(on: day)) { slot in
-                        EventSlotCard(slot: slot)
+                        sessionLink(slot)
                     }
                 }
             }
@@ -128,12 +128,22 @@ struct EventCalendarView: View {
                     .font(.phSubhead)
                     .foregroundStyle(Color.phInk2)
             } else {
-                ForEach(daySlots) { EventSlotCard(slot: $0) }
+                ForEach(daySlots) { sessionLink($0) }
             }
         }
     }
 
     // MARK: Helpers
+
+    @ViewBuilder
+    private func sessionLink(_ slot: ListingSlot) -> some View {
+        if let id = slot.id {
+            NavigationLink(value: ProviderRoute.session(id)) {
+                EventSlotCard(slot: slot)
+            }
+            .buttonStyle(.plain)
+        }
+    }
 
     private func slots(on day: Date) -> [ListingSlot] {
         store.slots.filter { Calendar.current.isDate($0.startDate, inSameDayAs: day) }

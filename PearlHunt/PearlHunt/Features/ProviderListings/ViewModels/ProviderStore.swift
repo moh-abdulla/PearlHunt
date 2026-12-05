@@ -163,6 +163,106 @@ final class ProviderStore {
         listings[index].status = status
     }
 
+    // MARK: Sessions
+
+    func slot(id: String) -> ListingSlot? {
+        slots.first { $0.id == id }
+    }
+
+    /// Active bookings (confirmed or attended) for a session.
+    func bookings(forSlot slotId: String) -> [SlotBooking] {
+        (bookingsBySlot[slotId] ?? []).filter(\.isActive)
+    }
+
+    func requests(forSlot slotId: String) -> [SlotBookingRequest] {
+        (requestsBySlot[slotId] ?? []).filter { $0.status == .pending }
+    }
+
+    /// Fetches the bookings and requests for one session.
+    func loadSessionDetails(slotId: String) async {
+        guard !isUsingSampleData else { return }
+        do {
+            bookingsBySlot[slotId] = try await slotService.fetchBookings(slotId: slotId)
+            requestsBySlot[slotId] = try await slotService.fetchPendingRequests(slotId: slotId)
+        } catch {
+            errorMessage = "Couldn't load this session's bookings. \(error.localizedDescription)"
+        }
+    }
+
+    /// Ticks an explorer off as attended (or undoes it).
+    func setAttended(_ booking: SlotBooking, _ attended: Bool) async throws {
+        guard let id = booking.id else { return }
+        if !isUsingSampleData {
+            try await slotService.setAttended(bookingId: id, attended)
+        }
+        updateBooking(id: id, slotId: booking.slotId) { $0.status = attended ? "attended" : "confirmed" }
+    }
+
+    /// Accepts a booking request: creates a confirmed booking and takes the spots from the session.
+    func accept(_ request: SlotBookingRequest) async throws {
+        guard let slot = slot(id: request.slotId), let listing = listing(id: slot.activityId) else { return }
+        guard slot.spotsLeft >= request.people else { throw ProviderStoreError.notEnoughSpots }
+
+        var booking = SlotBooking(
+            id: nil, reference: "PH-\(Int.random(in: 10_000...99_999))",
+            activityId: listing.id ?? "", activityTitle: listing.title, activityCategory: listing.category,
+            providerName: listing.providerName, location: listing.locationName,
+            userId: request.userId, userName: request.userName, slotId: request.slotId,
+            startDate: slot.startDate, endDate: slot.endDate, people: request.people,
+            totalPrice: listing.pricePerPerson * Double(request.people),
+            status: "confirmed", paymentMethod: "payAtVenue", waitlistPosition: nil,
+            createdAt: .now, moveResponse: nil
+        )
+        if isUsingSampleData {
+            booking.id = UUID().uuidString
+        } else {
+            booking = try await slotService.acceptRequest(request, booking: booking)
+        }
+        bookingsBySlot[request.slotId, default: []].append(booking)
+        removeRequest(request)
+        if let index = slots.firstIndex(where: { $0.id == request.slotId }) {
+            slots[index].bookedCount += request.people
+        }
+    }
+
+    func decline(_ request: SlotBookingRequest) async throws {
+        if !isUsingSampleData {
+            try await slotService.declineRequest(request)
+        }
+        removeRequest(request)
+    }
+
+    /// Moves a session to a new start time (keeping its length). Booked explorers are asked to confirm.
+    func move(_ slot: ListingSlot, to newStart: Date) async throws {
+        guard let slotId = slot.id, let index = slots.firstIndex(where: { $0.id == slotId }) else { return }
+        let newEnd = newStart.addingTimeInterval(slot.endDate.timeIntervalSince(slot.startDate))
+        let affected = bookings(forSlot: slotId)
+
+        if !isUsingSampleData {
+            try await slotService.moveSlot(slot, to: newStart, end: newEnd, bookingIds: affected.compactMap(\.id))
+        }
+        slots[index].startDate = newStart
+        slots[index].endDate = newEnd
+        for booking in affected {
+            guard let id = booking.id else { continue }
+            updateBooking(id: id, slotId: slotId) {
+                $0.startDate = newStart
+                $0.endDate = newEnd
+                $0.moveResponse = .waiting
+            }
+        }
+        slots.sort { $0.startDate < $1.startDate }
+    }
+
+    private func updateBooking(id: String, slotId: String, _ change: (inout SlotBooking) -> Void) {
+        guard let index = bookingsBySlot[slotId]?.firstIndex(where: { $0.id == id }) else { return }
+        change(&bookingsBySlot[slotId]![index])
+    }
+
+    private func removeRequest(_ request: SlotBookingRequest) {
+        requestsBySlot[request.slotId]?.removeAll { $0.id == request.id }
+    }
+
     private func useSampleData() {
         let sample = ProviderSampleData.make(providerId: providerId, providerName: providerName)
         listings = sample.listings
@@ -171,5 +271,15 @@ final class ProviderStore {
         requestsBySlot = Dictionary(grouping: sample.requests, by: \.slotId)
         isUsingSampleData = true
         hasLoaded = true
+    }
+}
+
+enum ProviderStoreError: LocalizedError {
+    case notEnoughSpots
+
+    var errorDescription: String? {
+        switch self {
+        case .notEnoughSpots: "There aren't enough spots left in this session."
+        }
     }
 }

@@ -103,6 +103,7 @@ enum ProviderRoute: Hashable {
     case manageListing(String)
     case editListing(String, fixItemId: String?)
     case rejectedListing(String)
+    case session(String)
 
     @ViewBuilder
     var destination: some View {
@@ -115,6 +116,8 @@ enum ProviderRoute: Hashable {
             EditListingView(listingId: id, fixItemId: fixItemId)
         case .rejectedListing(let id):
             RejectedListingView(listingId: id)
+        case .session(let id):
+            SessionDetailView(slotId: id)
         case .messages:
             // F6 (Messaging) owns this screen; its placeholder content is shown until it's ready.
             PlaceholderContent(systemImage: "bubble.left.and.bubble.right")
