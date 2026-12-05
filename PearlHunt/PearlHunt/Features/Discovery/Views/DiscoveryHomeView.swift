@@ -87,9 +87,12 @@ struct DiscoveryHomeView: View {
             .padding(.top, PHSpacing.xs)
 
             ForEach(store.popular) { listing in
-                PopularActivityCard(listing: listing, isSaved: store.isSaved(listing)) {
-                    Task { await store.toggleSaved(listing) }
+                NavigationLink(value: DiscoveryRoute.detail(listing.id ?? "")) {
+                    PopularActivityCard(listing: listing, isSaved: store.isSaved(listing)) {
+                        Task { await store.toggleSaved(listing) }
+                    }
                 }
+                .buttonStyle(.plain)
                 .padding(.horizontal, PHSpacing.l)
             }
         }
@@ -161,7 +164,18 @@ struct RecommendedCard: View {
 
             HStack(alignment: .top, spacing: PHSpacing.s) {
                 ForEach(store.recommended) { listing in
-                    RecommendedTile(listing: listing)
+                    NavigationLink(value: DiscoveryRoute.detail(listing.id ?? "")) {
+                        RecommendedTile(listing: listing)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+
+            if !store.savedIds.isEmpty {
+                NavigationLink(value: DiscoveryRoute.saved) {
+                    Label("View saved activities (\(store.savedIds.count))", systemImage: "heart")
+                        .font(.system(.footnote, design: .rounded, weight: .semibold))
+                        .foregroundStyle(Color.phBrand)
                 }
             }
         }

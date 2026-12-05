@@ -32,8 +32,11 @@ struct CategoryListView: View {
                 } else {
                     LazyVStack(spacing: PHSpacing.s) {
                         ForEach(results.prefix(visibleCount)) { listing in
-                            ActivityRow(listing: listing)
-                                .onAppear {
+                            NavigationLink(value: DiscoveryRoute.detail(listing.id ?? "")) {
+                                ActivityRow(listing: listing)
+                            }
+                            .buttonStyle(.plain)
+                            .onAppear {
                                     if listing.id == results.prefix(visibleCount).last?.id { loadMore() }
                                 }
                         }
