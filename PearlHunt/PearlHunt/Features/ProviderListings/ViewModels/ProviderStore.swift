@@ -84,6 +84,31 @@ final class ProviderStore {
         }
     }
 
+    // MARK: Listings
+
+    /// Saves a new Pending listing and its time slots. It then waits in the admin queue (F10).
+    func submitNewListing(_ listing: Listing, slots newSlots: [ListingSlot]) async throws {
+        var saved = listing
+        if isUsingSampleData {
+            saved.id = UUID().uuidString
+        } else {
+            saved = try await listingService.createListing(listing)
+        }
+        let listingId = saved.id ?? ""
+        var linked = newSlots.map { slot in
+            var copy = slot
+            copy.activityId = listingId
+            return copy
+        }
+        if isUsingSampleData {
+            for index in linked.indices { linked[index].id = UUID().uuidString }
+        } else {
+            linked = try await slotService.addSlots(linked)
+        }
+        listings.insert(saved, at: 0)
+        slots = (slots + linked).sorted { $0.startDate < $1.startDate }
+    }
+
     private func useSampleData() {
         let sample = ProviderSampleData.make(providerId: providerId, providerName: providerName)
         listings = sample.listings

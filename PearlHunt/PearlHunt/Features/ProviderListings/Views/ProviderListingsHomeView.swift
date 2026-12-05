@@ -21,7 +21,12 @@ struct ProviderListingsHomeView: View {
                         StatTile(value: "\(store.bookingsThisWeek)", label: "bookings this week", highlighted: true)
                     }
 
-                    PHButton("+ Create listing") {}
+                    NavigationLink(value: ProviderRoute.newListing) {
+                        Text("+ Create listing")
+                            .font(.phButton)
+                            .frame(maxWidth: .infinity, minHeight: 52)
+                    }
+                    .buttonStyle(PHButtonStyle(kind: .primary))
 
                     Text("My listings")
                         .phOverline()
@@ -87,10 +92,13 @@ struct ProviderListingsHomeView: View {
 /// Every screen a provider can push onto a navigation stack.
 enum ProviderRoute: Hashable {
     case messages
+    case newListing
 
     @ViewBuilder
     var destination: some View {
         switch self {
+        case .newListing:
+            NewListingView()
         case .messages:
             // F6 (Messaging) owns this screen; its placeholder content is shown until it's ready.
             PlaceholderContent(systemImage: "bubble.left.and.bubble.right")
