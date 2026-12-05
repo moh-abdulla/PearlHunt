@@ -46,16 +46,16 @@ extension HobbyEntry {
     static var samples: [HobbyEntry] {
         [
             sample(title: "Pottery for Beginners", category: "Pottery", days: -2,
-                   notes: "Made two bowls on the wheel, one came out a bit wonky but I love it.",
+                   notes: "Tried making a couple vases, one came out a bit crooked but I love it!!",
                    visibility: .friends),
             sample(title: "Arabic Calligraphy Basics", category: "Arts & crafts", days: -14,
-                   notes: "Learned the Naskh basics. Harder than it looks!", visibility: .everyone),
+                   notes: "Learned some basics. It's harder than it looks people!", visibility: .everyone),
             sample(title: "Sunset Kayak Tour", category: "Water sports", days: -21,
-                   notes: "Saw herons in the mangroves. Bring water next time.", visibility: .everyone),
+                   notes: "Saw some cool birds flying! Should bring water next time though.", visibility: .everyone),
             sample(title: "Bahraini Cooking Class", category: "Cooking", days: -30,
-                   notes: "Machboos and luqaimat. Took the recipe card home.", visibility: .onlyMe),
+                   notes: "Made some machboos and grape leaves. I took the recipe cards home.", visibility: .onlyMe),
             sample(title: "Glaze & Paint Night", category: "Arts & crafts", days: -45,
-                   notes: "Painted a mug for mum.", visibility: .friends)
+                   notes: "Painted a mug for mom.", visibility: .friends)
         ]
     }
 
