@@ -17,6 +17,9 @@ struct RoleTabView: View {
 }
 
 struct ExplorerTabs: View {
+    /// Shared by Discover and Map (F1), so both tabs show the same activities and saved hearts.
+    @State private var discoveryStore = DiscoveryStore()
+
     var body: some View {
         TabView {
             Tab("Discover", systemImage: "safari") { DiscoveryHomeView() }
@@ -25,6 +28,7 @@ struct ExplorerTabs: View {
             Tab("Profile", systemImage: "person.crop.circle") { ProfileHomeView() }   // includes Hobby Log
         }
         .tint(.phBrand)
+        .environment(discoveryStore)
     }
 }
 

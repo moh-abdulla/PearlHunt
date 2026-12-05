@@ -1,14 +1,235 @@
 import SwiftUI
 
 /// F1 · Discovery Search & Location Map — Jassim Thamer
-/// Starting screen for this feature. Replace the placeholder with your real screen.
+/// The Discover tab: greeting, category chips, "Recommended for you" and "Popular this week".
+/// Pull down to refresh; loading, error and empty states follow the Figma.
 struct DiscoveryHomeView: View {
+    @Environment(SessionStore.self) private var session
+    @Environment(DiscoveryStore.self) private var store
+
     var body: some View {
-        TabPlaceholder(title: "Discover", systemImage: "safari")
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: PHSpacing.m) {
+                    header
+                        .padding(.horizontal, PHSpacing.l)
+
+                    if store.phase == .failed {
+                        failedState
+                    } else if store.listings.isEmpty {
+                        LoadingCards()
+                            .padding(.horizontal, PHSpacing.l)
+                    } else {
+                        content
+                    }
+                }
+                .padding(.bottom, PHSpacing.xl)
+            }
+            .phScreenBackground()
+            .toolbar(.hidden, for: .navigationBar)
+            .refreshable { await store.load(for: session.currentUser) }
+            .task {
+                if store.phase == .idle { await store.load(for: session.currentUser) }
+            }
+            .navigationDestination(for: DiscoveryRoute.self) { $0.destination }
+        }
+    }
+
+    private var header: some View {
+        HStack(alignment: .center) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(greeting)
+                    .font(.phSubhead)
+                    .foregroundStyle(Color.phInk2)
+                Text("Discover")
+                    .font(.phDisplay)
+                    .foregroundStyle(Color.phInk)
+            }
+            Spacer()
+            HStack(spacing: PHSpacing.xs) {
+                NavigationLink(value: DiscoveryRoute.bookings) {
+                    CircleIconButton(systemImage: "calendar", label: "My bookings")
+                }
+                NavigationLink(value: DiscoveryRoute.notifications) {
+                    CircleIconButton(systemImage: "bell", label: "Notifications", showsBadge: true)
+                }
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.top, PHSpacing.s)
+    }
+
+    /// "Good evening, Sara"
+    private var greeting: String {
+        let hour = Calendar.current.component(.hour, from: .now)
+        let part = hour < 12 ? "Good morning" : (hour < 17 ? "Good afternoon" : "Good evening")
+        guard let name = session.currentUser?.fullName.split(separator: " ").first else { return part }
+        return "\(part), \(name)"
+    }
+
+    private var content: some View {
+        VStack(alignment: .leading, spacing: PHSpacing.m) {
+            categoryChips
+
+            RecommendedCard()
+                .padding(.horizontal, PHSpacing.l)
+
+            HStack {
+                Text("Popular this week")
+                    .font(.phHeadline)
+                    .foregroundStyle(Color.phInk)
+                Spacer()
+                NavigationLink("See all", value: DiscoveryRoute.category(nil))
+                    .font(.phSubhead)
+                    .foregroundStyle(Color.phBrand)
+            }
+            .padding(.horizontal, PHSpacing.l)
+            .padding(.top, PHSpacing.xs)
+
+            ForEach(store.popular) { listing in
+                PopularActivityCard(listing: listing, isSaved: store.isSaved(listing)) {
+                    Task { await store.toggleSaved(listing) }
+                }
+                .padding(.horizontal, PHSpacing.l)
+            }
+        }
+    }
+
+    /// "All" is selected here; every other chip opens its category list.
+    private var categoryChips: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: PHSpacing.xs) {
+                ChipView("All", isSelected: true) {}
+                ForEach(DiscoverCategory.allCases) { category in
+                    NavigationLink(value: DiscoveryRoute.category(category)) {
+                        Text(category.rawValue)
+                            .font(.phCallout)
+                            .foregroundStyle(Color.phInk)
+                            .padding(.horizontal, 16)
+                            .frame(minHeight: 40)
+                            .background(Color.phSurface, in: Capsule())
+                            .overlay(Capsule().strokeBorder(Color.phLine, lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, PHSpacing.l)
+        }
+        .scrollClipDisabled()
+    }
+
+    private var failedState: some View {
+        VStack(spacing: PHSpacing.s) {
+            Image(systemName: "wifi.slash")
+                .font(.system(size: 34, weight: .semibold))
+                .foregroundStyle(Color.phBrand)
+                .frame(width: 96, height: 96)
+                .background(Color.phBrandTint, in: Circle())
+            Text("Couldn't load activities")
+                .font(.phTitle2)
+                .foregroundStyle(Color.phInk)
+            Text("Check your internet connection and try again.")
+                .font(.phSubhead)
+                .foregroundStyle(Color.phInk2)
+                .multilineTextAlignment(.center)
+            PHButton("Retry") {
+                Task { await store.load(for: session.currentUser) }
+            }
+            .frame(maxWidth: 200)
+            .padding(.top, PHSpacing.xs)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.top, 140)
+        .padding(.horizontal, PHSpacing.l)
+    }
+}
+
+/// "Recommended for you": three activities picked from the categories the explorer saves most.
+struct RecommendedCard: View {
+    @Environment(DiscoveryStore.self) private var store
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: PHSpacing.s) {
+            VStack(alignment: .leading, spacing: 4) {
+                Label("Recommended for you", systemImage: "rosette")
+                    .font(.phHeadline)
+                    .foregroundStyle(Color.phInk)
+                Text(reason)
+                    .font(.phFootnote)
+                    .foregroundStyle(Color.phInk2)
+            }
+
+            HStack(alignment: .top, spacing: PHSpacing.s) {
+                ForEach(store.recommended) { listing in
+                    RecommendedTile(listing: listing)
+                }
+            }
+        }
+        .padding(PHSpacing.m)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.phBrandTint, in: RoundedRectangle(cornerRadius: PHRadius.l, style: .continuous))
+    }
+
+    private var reason: String {
+        let favourites = store.favouriteCategories.prefix(2).map(\.rawValue)
+        switch favourites.count {
+        case 0: return "Top-rated activities explorers love right now"
+        case 1: return "Because you saved \(store.savedListings.count) activities and like \(favourites[0])"
+        default: return "Because you saved \(store.savedListings.count) activities and like \(favourites[0]) & \(favourites[1])"
+        }
+    }
+}
+
+/// One small tile inside "Recommended for you".
+struct RecommendedTile: View {
+    let listing: Listing
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            RoundedRectangle(cornerRadius: PHRadius.s, style: .continuous)
+                .fill(CategoryGradient(category: listing.categoryKind))
+                .frame(height: 64)
+                .overlay { CategoryIcon(category: listing.categoryKind, size: 64) }
+            Text(listing.title)
+                .font(.phCaption)
+                .foregroundStyle(Color.phInk)
+                .lineLimit(2)
+                .multilineTextAlignment(.leading)
+        }
+        .frame(maxWidth: .infinity)
+    }
+}
+
+/// Grey placeholder cards shown while activities load.
+struct LoadingCards: View {
+    @State private var isPulsing = false
+
+    var body: some View {
+        VStack(spacing: PHSpacing.m) {
+            ForEach(0..<2, id: \.self) { _ in
+                VStack(alignment: .leading, spacing: 10) {
+                    Rectangle().fill(Color.phSand).frame(height: 150)
+                    VStack(alignment: .leading, spacing: 8) {
+                        Capsule().fill(Color.phSand).frame(width: 210, height: 12)
+                        Capsule().fill(Color.phSand).frame(width: 150, height: 12)
+                        Capsule().fill(Color.phSand).frame(width: 90, height: 12)
+                    }
+                    .padding([.horizontal, .bottom], PHSpacing.m)
+                }
+                .background(Color.phSurface, in: RoundedRectangle(cornerRadius: PHRadius.l, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: PHRadius.l, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: PHRadius.l, style: .continuous).strokeBorder(Color.phLine))
+            }
+        }
+        .opacity(isPulsing ? 0.55 : 1)
+        .animation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true), value: isPulsing)
+        .onAppear { isPulsing = true }
+        .accessibilityLabel("Loading activities")
     }
 }
 
 #Preview {
     DiscoveryHomeView()
         .environment(SessionStore())
+        .environment(DiscoveryStore())
 }
