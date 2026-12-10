@@ -20,6 +20,10 @@ struct ExplorerTabs: View {
     /// Shared by Discover and Map (F1), so both tabs show the same activities and saved hearts.
     @State private var discoveryStore = DiscoveryStore()
     @State private var explorerLocation = ExplorerLocation()
+    /// Bookings and waitlist entries (F15), shared by My Bookings and the spot offer screen.
+    @State private var waitlistStore = WaitlistStore()
+    @State private var notifier = WaitlistNotifier.shared
+    @Environment(SessionStore.self) private var session
 
     var body: some View {
         TabView {
@@ -29,12 +33,27 @@ struct ExplorerTabs: View {
             Tab("Profile", systemImage: "person.crop.circle") { ProfileHomeView() }   // includes Hobby Log
         }
         .tint(.phBrand)
+        // Tapping a "Spot available" notification opens the Confirm within 15 minutes screen.
+        .fullScreenCover(item: offerBinding) { offer in
+            SpotOfferView(entryId: offer.id)
+        }
+        .task { await waitlistStore.start(for: session.currentUser) }
         .environment(discoveryStore)
         .environment(explorerLocation)
+        .environment(waitlistStore)
         // Keep distances on every Explorer screen measured from the latest location or area.
         .onChange(of: explorerLocation.revision, initial: true) {
             discoveryStore.origin = explorerLocation.origin
         }
+    }
+
+    private struct OpenedOffer: Identifiable {
+        let id: String
+    }
+
+    private var offerBinding: Binding<OpenedOffer?> {
+        Binding(get: { notifier.openedEntryId.map(OpenedOffer.init) },
+                set: { notifier.openedEntryId = $0?.id })
     }
 }
 
