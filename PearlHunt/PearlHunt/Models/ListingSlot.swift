@@ -47,6 +47,7 @@ struct SlotBooking: Identifiable, Codable, Hashable {
     var waitlistPosition: Int?
     var createdAt: Date
     var moveResponse: MoveResponse?     // set when the provider moves the session to a new time
+    var rescheduledAt: Date? = nil      // set when the explorer moves the booking to another slot (F15)
 
     var isAttended: Bool { status == "attended" }
     var isActive: Bool { status == "confirmed" || status == "attended" }

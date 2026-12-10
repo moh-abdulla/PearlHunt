@@ -10,4 +10,5 @@ enum FirestoreCollections {
     static let bookingRequests = "bookingRequests"  // F2 · SlotBookingRequest
     static let savedActivities = "savedActivities"  // F1 · subcollection of users/{uid}
     static let reports = "reports"                  // F1 listing reports, moderated by F7 / F10
+    static let waitlist = "waitlist"                // F15 · WaitlistEntry
 }
