@@ -5,44 +5,254 @@ import Observation
 @Observable
 final class ReviewsViewModel {
 
-    private(set) var reviews = Review.sampleReviews
+    private var store: ReviewsStore
+    private var actor: ReviewActor?
 
     var selectedFilter: ReviewFilter = .all
+    var selectedListingID: String?
 
-    let activityName = "Pottery for Beginners"
-    let providerName = "Clay Studio Bahrain"
+    init(
+        store: ReviewsStore? = nil,
+        actor: ReviewActor? = nil
+    ) {
 
-    let averageRating: Double = 4.7
-    let reviewCount = 32
-    let replyLimit = 300
+        self.store = store ?? ReviewsStore()
+        self.actor = actor
+    }
 
-    // MARK: - Review Filtering
+    // MARK: - Configuration
+
+    func configure(
+        store: ReviewsStore,
+        actor: ReviewActor?
+    ) {
+
+        if self.actor?.id != actor?.id {
+
+            selectedListingID = nil
+            selectedFilter = .all
+        }
+
+        self.store = store
+        self.actor = actor
+    }
+
+    var loadingKey: String {
+        (actor?.id ?? "") + ":" + (selectedListing?.id ?? "")
+    }
+    var isBusy: Bool { store.isLoading || store.isSaving }
+    var storageError: String? { store.storageError }
+
+    func refreshSelectedListing() async {
+        guard let actor, let listing = selectedListing else { return }
+        await store.refresh(listing: listing, actor: actor)
+    }
+
+    // MARK: - Provider Listings
+
+    var myListings: [ReviewListing] {
+
+        guard let actor,
+              actor.role == .provider else {
+
+            return []
+        }
+
+        return store.listings(
+            for: actor.id
+        )
+    }
+
+    var selectedListing: ReviewListing? {
+
+        myListings.first {
+            $0.id == selectedListingID
+        } ?? myListings.first
+    }
+
+    func selectListing(_ id: String) {
+
+        guard myListings.contains(
+            where: { $0.id == id }
+        ) else {
+            return
+        }
+
+        selectedListingID = id
+        selectedFilter = .all
+    }
+
+    // MARK: - Listing Information
+
+    var activityName: String {
+
+        selectedListing?.title ?? ""
+    }
+
+    var providerName: String {
+
+        selectedListing?.providerName ?? ""
+    }
+
+    var averageRating: Double? {
+
+        guard let listing = selectedListing else {
+            return nil
+        }
+
+        return store.ratingSummary(
+            for: listing.id
+        ).average
+    }
+
+    var reviewCount: Int {
+
+        guard let listing = selectedListing else {
+            return 0
+        }
+
+        return store.ratingSummary(
+            for: listing.id
+        ).count
+    }
+
+    var replyLimit: Int {
+
+        store.textLimit
+    }
+
+    // MARK: - Review Data
+
+    var reviews: [Review] {
+
+        guard let listing = selectedListing,
+              let actor else {
+
+            return []
+        }
+
+        return store.reviews(
+            for: listing.id
+        )
+        .filter {
+            !$0.ratingRemoved
+        }
+        .map { record in
+
+            let target =
+                ReviewContentTarget.review(record.id)
+
+            let status =
+                store.status(of: target)
+
+            let replyStatus = record.reply.map {
+                store.status(of: .reply($0.id))
+            }
+
+            let visibleReply =
+                status == .visible
+                && replyStatus == .visible
+
+            let initials = record.authorName
+                .split(separator: " ")
+                .prefix(2)
+                .compactMap { $0.first }
+                .map { String($0) }
+                .joined()
+                .uppercased()
+
+            return Review(
+                id: record.id,
+
+                reviewerName: record.authorName,
+
+                initials: initials,
+
+                rating: record.rating,
+
+                date: record.createdAt.formatted(
+                    .dateTime.day().month(.abbreviated)
+                ),
+
+                createdAt: record.createdAt,
+
+                comment: status == .visible
+                    ? record.comment
+                    : "",
+
+                photoData: status == .visible
+                    ? record.photoData
+                    : nil,
+
+                canReply:
+                    status == .visible
+                    && listing.providerID == actor.id
+                    && (
+                        record.reply == nil
+                        || replyStatus == .visible
+                    ),
+
+                providerReply: visibleReply
+                    ? record.reply?.text
+                    : nil,
+
+                isReplyEdited:
+                    record.reply?.editedAt != nil,
+
+                isReviewEdited:
+                    record.editedAt != nil,
+
+                contentStatus: status,
+
+                replyStatus: replyStatus,
+
+                hasReported: store.hasReported(
+                    target,
+                    actorID: actor.id
+                )
+            )
+        }
+    }
+
+    // MARK: - Filters
 
     var filteredReviews: [Review] {
 
         switch selectedFilter {
 
         case .all:
+
             return reviews
 
         case .newest:
+
             return reviews.sorted {
-                $0.day > $1.day
+                $0.createdAt > $1.createdAt
             }
 
         case .lowestRated:
+
             return reviews.sorted {
-                $0.rating < $1.rating
+
+                if $0.rating == $1.rating {
+                    return $0.createdAt > $1.createdAt
+                }
+
+                return $0.rating < $1.rating
             }
 
         case .highestRated:
+
             return reviews.sorted {
-                $0.rating > $1.rating
+
+                if $0.rating == $1.rating {
+                    return $0.createdAt > $1.createdAt
+                }
+
+                return $0.rating > $1.rating
             }
         }
     }
-
-    // MARK: - Find Review
 
     func review(withID id: UUID) -> Review? {
 
@@ -55,106 +265,83 @@ final class ReviewsViewModel {
 
     func isValidReply(_ reply: String) -> Bool {
 
-        let cleanReply = reply.trimmingCharacters(
+        let text = reply.trimmingCharacters(
             in: .whitespacesAndNewlines
         )
 
-        return !cleanReply.isEmpty
-            && reply.count <= replyLimit
+        return !text.isEmpty
+            && text.count <= replyLimit
     }
 
-    // MARK: - Post or Edit Reply
+    // MARK: - Reply Actions
 
     @discardableResult
     func postReply(
         reviewID: UUID,
         reply: String
-    ) -> Bool {
+    ) async -> Bool {
 
-        guard isValidReply(reply) else {
+        guard let actor,
+              review(withID: reviewID) != nil else {
             return false
         }
 
-        guard let index = reviews.firstIndex(
-            where: { $0.id == reviewID }
-        ) else {
-            return false
-        }
-
-        guard reviews[index].canReply,
-              reviews[index].reportReason == nil else {
-            return false
-        }
-
-        reviews[index].providerReply =
-            reply.trimmingCharacters(
-                in: .whitespacesAndNewlines
-            )
-
-        return true
+        return await store.saveProviderReply(
+            reviewID: reviewID,
+            actor: actor,
+            text: reply
+        )
     }
-
-    // MARK: - Delete Reply
 
     @discardableResult
-    func deleteReply(reviewID: UUID) -> Bool {
+    func deleteReply(
+        reviewID: UUID
+    ) async -> Bool {
 
-        guard let index = reviews.firstIndex(
-            where: { $0.id == reviewID }
-        ) else {
+        guard let actor,
+              review(withID: reviewID) != nil else {
             return false
         }
 
-        guard reviews[index].providerReply != nil,
-              reviews[index].reportReason == nil else {
-            return false
-        }
-
-        reviews[index].providerReply = nil
-
-        return true
+        return await store.removeProviderReply(
+            reviewID: reviewID,
+            actor: actor
+        )
     }
 
-    // MARK: - Submit Report
+    // MARK: - Report Actions
 
     @discardableResult
     func submitReport(
         reviewID: UUID,
         reason: ReviewReportReason
-    ) -> Bool {
+    ) async -> Bool {
 
-        guard let index = reviews.firstIndex(
-            where: { $0.id == reviewID }
-        ) else {
+        guard let actor,
+              review(withID: reviewID) != nil else {
             return false
         }
 
-        guard reviews[index].reportReason == nil else {
-            return false
-        }
-
-        reviews[index].reportReason = reason
-
-        return true
+        return await store.sendReport(
+            target: .review(reviewID),
+            actor: actor,
+            reason: reason
+        )
     }
 
-    // MARK: - Cancel Report
-
     @discardableResult
-    func cancelReport(reviewID: UUID) -> Bool {
+    func cancelReport(
+        reviewID: UUID
+    ) async -> Bool {
 
-        guard let index = reviews.firstIndex(
-            where: { $0.id == reviewID }
-        ) else {
+        guard let actor,
+              review(withID: reviewID) != nil else {
             return false
         }
 
-        guard reviews[index].reportReason != nil else {
-            return false
-        }
-
-        reviews[index].reportReason = nil
-
-        return true
+        return await store.withdrawReport(
+            target: .review(reviewID),
+            actor: actor
+        )
     }
 }

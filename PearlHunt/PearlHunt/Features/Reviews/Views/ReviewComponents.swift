@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 // MARK: - Review Icon
 
@@ -21,9 +22,46 @@ struct ReviewIcon: View {
 
 // MARK: - Rating Stars
 
+struct ReviewRatingStar: View {
+
+    let fill: Double
+    let size: CGFloat
+
+    var body: some View {
+
+        ZStack {
+
+            ReviewIcon(
+                name: "ReviewEmptyStar",
+                size: size,
+                color: .phLine
+            )
+
+            ReviewIcon(
+                name: "ReviewStar",
+                size: size,
+                color: .phStar
+            )
+            .mask(alignment: .leading) {
+
+                Rectangle()
+                    .frame(
+                        width: size * CGFloat(
+                            max(0, min(1, fill))
+                        )
+                    )
+            }
+        }
+        .frame(width: size, height: size)
+    }
+}
+
+// MARK: - Rating Stars
+
 struct ReviewStars: View {
 
-    let rating: Int
+    let rating: Double
+
     var size: CGFloat = 12
 
     var body: some View {
@@ -32,20 +70,18 @@ struct ReviewStars: View {
 
             ForEach(1...5, id: \.self) { star in
 
-                ReviewIcon(
-                    name: star <= rating
-                        ? "ReviewStar"
-                        : "ReviewEmptyStar",
-                    size: size * 0.83,
-                    color: star <= rating
-                        ? .phStar
-                        : .phLine
+                ReviewRatingStar(
+                    fill: rating - Double(star - 1),
+                    size: size * 0.83
                 )
-                .frame(width: size, height: size)
+                .frame(
+                    width: size,
+                    height: size
+                )
             }
         }
         .accessibilityLabel(
-            "\(rating) out of 5 stars"
+            "\(rating.formatted()) out of 5 stars"
         )
     }
 }
@@ -222,60 +258,12 @@ struct ReviewHeader: View {
 
 // MARK: - Reviewer Information
 
-struct ReviewReviewerInfo: View {
-
-    let review: Review
-
-    var showDate = true
-    var starSize: CGFloat = 12
-
-    var body: some View {
-
-        HStack(spacing: 10) {
-
-            ReviewAvatar(initials: review.initials)
-
-            VStack(alignment: .leading, spacing: 2) {
-
-                Text(review.reviewerName)
-                    .font(.system(
-                        size: 15,
-                        weight: .medium,
-                        design: .rounded
-                    ))
-                    .foregroundStyle(Color.phInk)
-
-                HStack(spacing: 6) {
-
-                    ReviewStars(
-                        rating: review.rating,
-                        size: starSize
-                    )
-
-                    if showDate {
-
-                        Text(review.date)
-                            .font(.system(
-                                size: 12,
-                                weight: .medium,
-                                design: .rounded
-                            ))
-                            .foregroundStyle(Color.phInk2)
-                    }
-                }
-            }
-
-            Spacer(minLength: 0)
-        }
-    }
-}
-
-// MARK: - Provider Reply
-
 struct ReviewProviderReply: View {
 
     let providerName: String
     let reply: String
+
+    var isEdited = false
 
     var body: some View {
 
@@ -296,6 +284,19 @@ struct ReviewProviderReply: View {
                         design: .rounded
                     ))
                     .foregroundStyle(Color.phInk2)
+
+                Spacer(minLength: 0)
+
+                if isEdited {
+
+                    Text("Edited")
+                        .font(.system(
+                            size: 11,
+                            design: .rounded
+                        ))
+                        .italic()
+                        .foregroundStyle(Color.phInk2)
+                }
             }
 
             Text(reply)
@@ -397,5 +398,77 @@ extension View {
                 radius: 10,
                 y: 2
             )
+    }
+}
+
+struct ReviewReviewerInfo: View {
+
+    let review: Review
+
+    var showDate = true
+    var starSize: CGFloat = 12
+
+    var body: some View {
+
+        HStack(spacing: 10) {
+
+            ReviewAvatar(initials: review.initials)
+
+            VStack(alignment: .leading, spacing: 2) {
+
+                Text(review.reviewerName)
+                    .font(.system(
+                        size: 15,
+                        weight: .medium,
+                        design: .rounded
+                    ))
+                    .foregroundStyle(Color.phInk)
+
+                HStack(spacing: 6) {
+
+                    ReviewStars(
+                        rating: review.rating,
+                        size: starSize
+                    )
+
+                    if showDate {
+
+                        Text(review.date)
+                            .font(.system(
+                                size: 12,
+                                weight: .medium,
+                                design: .rounded
+                            ))
+                            .foregroundStyle(Color.phInk2)
+                    }
+                }
+            }
+
+            Spacer(minLength: 0)
+        }
+    }
+
+    // MARK: - Review Photo
+
+    struct ReviewPhotoView: View {
+
+        let data: Data
+
+        var body: some View {
+
+            if let image = UIImage(data: data) {
+
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxWidth: .infinity)
+                    .frame(maxHeight: 180)
+                    .clipShape(
+                        RoundedRectangle(
+                            cornerRadius: 12
+                        )
+                    )
+            }
+        }
     }
 }

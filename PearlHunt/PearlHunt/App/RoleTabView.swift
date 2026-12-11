@@ -19,7 +19,11 @@ struct RoleTabView: View {
 struct ExplorerTabs: View {
     var body: some View {
         TabView {
-            Tab("Discover", systemImage: "safari") { DiscoveryHomeView() }
+
+            Tab("Discover", systemImage: "safari") {
+                DiscoveryHomeView()
+            }
+
             Tab("Map", systemImage: "map") { TabPlaceholder(title: "Map", systemImage: "map") }
             Tab("Feed", systemImage: "person.2") { SocialHomeView() }
             Tab("Profile", systemImage: "person.crop.circle") { ProfileHomeView() }   // includes Hobby Log
@@ -30,8 +34,16 @@ struct ExplorerTabs: View {
 
 struct ProviderTabs: View {
 
-    @State private var selectedTab = 0
-    @State private var reviewsViewModel = ReviewsViewModel()
+    @Environment(SessionStore.self)
+        private var session
+
+        @Environment(ReviewsStore.self)
+        private var reviewsStore
+
+        @State private var selectedTab = 0
+
+        @State private var reviewsViewModel =
+            ReviewsViewModel()
 
     var body: some View {
 
@@ -83,6 +95,29 @@ struct ProviderTabs: View {
         }
         .phScreenBackground()
         .tint(.phBrand)
+        .task(id: session.stateKey) {
+
+            let actor: ReviewActor?
+
+            if let user = session.currentUser,
+               let id = user.id {
+
+                actor = ReviewActor(
+                    id: id,
+                    name: user.fullName,
+                    role: user.role
+                )
+
+            } else {
+
+                actor = nil
+            }
+
+            reviewsViewModel.configure(
+                store: reviewsStore,
+                actor: actor
+            )
+        }
     }
 
     private func tabButton(

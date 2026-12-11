@@ -10,8 +10,11 @@ struct ReportReviewView: View {
         .offensiveOrAbusive
 
     @State private var showError = false
+    @State private var isSubmitting = false
 
-    let onSubmit: (ReviewReportReason) -> Bool
+    var contentName: String = "review"
+
+    let onSubmit: (ReviewReportReason) async -> Bool
 
     var body: some View {
 
@@ -33,7 +36,7 @@ struct ReportReviewView: View {
                     .frame(width: 40, height: 5)
                     .frame(maxWidth: .infinity)
 
-                Text("Report this review")
+                Text("Report this \(contentName)")
                     .font(.system(
                         size: 20,
                         weight: .semibold,
@@ -42,7 +45,7 @@ struct ReportReviewView: View {
                     .foregroundStyle(Color.phInk)
 
                 Text(
-                    "Why is it inappropriate? Your report goes to the PearlHunt admins."
+                    "Why is this \(contentName) inappropriate? Select a reason below."
                 )
                 .font(.system(
                     size: 14,
@@ -71,10 +74,12 @@ struct ReportReviewView: View {
 
                 PHButton("Submit report") {
 
-                    if onSubmit(reason) {
-                        dismiss()
-                    } else {
-                        showError = true
+                    guard !isSubmitting else { return }
+                    isSubmitting = true
+                    Task {
+                        let success = await onSubmit(reason)
+                        isSubmitting = false
+                        if success { dismiss() } else { showError = true }
                     }
                 }
             }
@@ -100,6 +105,8 @@ struct ReportReviewView: View {
             maxHeight: .infinity,
             alignment: .bottom
         )
+        .disabled(isSubmitting)
+        .interactiveDismissDisabled(isSubmitting)
         .presentationBackground(.clear)
     }
 
@@ -241,7 +248,8 @@ struct ReviewActionConfirmationView: View {
     let confirmTitle: String
     let cancelTitle: String
 
-    let onConfirm: () -> Void
+    let onConfirm: () async -> Void
+    @State private var isSubmitting = false
 
     var body: some View {
 
@@ -282,8 +290,13 @@ struct ReviewActionConfirmationView: View {
 
                 PHButton(confirmTitle) {
 
-                    onConfirm()
-                    dismiss()
+                    guard !isSubmitting else { return }
+                    isSubmitting = true
+                    Task {
+                        await onConfirm()
+                        isSubmitting = false
+                        dismiss()
+                    }
                 }
 
                 PHButton(
@@ -318,6 +331,8 @@ struct ReviewActionConfirmationView: View {
             maxWidth: .infinity,
             maxHeight: .infinity
         )
+        .disabled(isSubmitting)
+        .interactiveDismissDisabled(isSubmitting)
         .presentationBackground(.clear)
     }
 }

@@ -22,7 +22,7 @@ struct ReviewsHomeView: View {
     ) {
 
         _viewModel = State(
-            initialValue: viewModel ?? ReviewsViewModel()
+            initialValue:viewModel ?? ReviewsViewModel()
         )
 
         self.onOpenListing = onOpenListing
@@ -33,7 +33,12 @@ struct ReviewsHomeView: View {
         VStack(spacing: 0) {
 
             if let id = postedReviewID,
-               let review = viewModel.review(withID: id) {
+
+               let review = viewModel.review(
+                   withID: id
+               ),
+
+               review.contentStatus == .visible {
 
                 postedReviewScreen(review)
 
@@ -44,10 +49,13 @@ struct ReviewsHomeView: View {
         }
         .phScreenBackground()
         .toolbar(.visible, for: .tabBar)
+        .task(id: viewModel.loadingKey) { await viewModel.refreshSelectedListing() }
 
         // MARK: - Reply Screen
 
-        .fullScreenCover(item: $replyTarget) { review in
+        .fullScreenCover(
+            item: $replyTarget
+        ) { review in
 
             ReplyToReviewView(
                 review: review,
@@ -55,25 +63,35 @@ struct ReviewsHomeView: View {
                 onPosted: {
 
                     postedReviewID = review.id
-                    showToast("Reply posted.")
+
+                    showToast(
+                        review.providerReply == nil
+                            ? "Reply posted."
+                            : "Reply updated."
+                    )
                 }
             )
         }
 
         // MARK: - Report Screen
 
-        .fullScreenCover(item: $reportTarget) { review in
+        .fullScreenCover(
+            item: $reportTarget
+        ) { review in
 
             ReportReviewView { reason in
 
-                let success = viewModel.submitReport(
-                    reviewID: review.id,
-                    reason: reason
-                )
+                let success =
+                    await viewModel.submitReport(
+                        reviewID: review.id,
+                        reason: reason
+                    )
 
                 if success {
 
-                    showToast("Report submitted.")
+                    showToast(
+                        "Report submitted."
+                    )
                 }
 
                 return success
@@ -93,7 +111,7 @@ struct ReviewsHomeView: View {
                 cancelTitle: request.cancelTitle,
                 onConfirm: {
 
-                    confirmAction(request)
+                    await confirmAction(request)
                 }
             )
         }
@@ -104,16 +122,15 @@ struct ReviewsHomeView: View {
 
             if let toastMessage {
 
-                confirmationToast(toastMessage)
-                    .padding(.horizontal, 16)
-                    .padding(
-                        .bottom,
-                        postedReviewID == nil ? 12 : 56
-                    )
-                    .onTapGesture {
+                confirmationToast(
+                    toastMessage
+                )
+                .padding(.horizontal, 16)
+                .padding(.bottom, 12)
+                .onTapGesture {
 
-                        self.toastMessage = nil
-                    }
+                    self.toastMessage = nil
+                }
             }
         }
         .task(id: toastID) {
@@ -133,7 +150,7 @@ struct ReviewsHomeView: View {
         }
     }
 
-    // MARK: - Provider Reviews
+    // MARK: - Provider Reviews Screen
 
     private var providerReviewsScreen: some View {
 
@@ -144,56 +161,187 @@ struct ReviewsHomeView: View {
                 isProvider: true
             )
 
-            ScrollView {
+            if viewModel.myListings.isEmpty {
 
-                VStack(
-                    alignment: .leading,
-                    spacing: 14
-                ) {
+                emptyState(
+                    icon: "calendar.badge.plus",
+                    title: "No listings yet",
+                    message:
+                        "Your activities will appear here once you create a listing."
+                )
 
-                    if let onOpenListing {
+            } else {
 
-                        Button(action: onOpenListing) {
+                ScrollView {
 
-                            listingRatingCard
-                        }
-                        .buttonStyle(.plain)
+                    VStack(
+                        alignment: .leading,
+                        spacing: 14
+                    ) {
 
-                    } else {
+                        listingSelector
 
-                        listingRatingCard
-                    }
+                        if let onOpenListing {
 
-                    filterSection
+                            Button(
+                                action: onOpenListing
+                            ) {
 
-                    ForEach(
-                        viewModel.filteredReviews
-                    ) { review in
-
-                        if review.reportReason != nil {
-
-                            ReviewModerationNotice {
-
-                                toastMessage = nil
-
-                                confirmationTarget =
-                                    ReviewConfirmationRequest(
-                                        reviewID: review.id,
-                                        kind: .cancelReport
-                                    )
+                                listingRatingCard
                             }
+                            .buttonStyle(.plain)
 
                         } else {
 
-                            reviewCard(review)
+                            listingRatingCard
+                        }
+
+                        filterSection
+
+                        if viewModel.isBusy {
+                            ProgressView().frame(maxWidth: .infinity)
+                        } else if let error = viewModel.storageError {
+                            VStack(spacing: 8) {
+                                Text(error).font(.phFootnote).foregroundStyle(Color.phBrand)
+                                Button("Retry") { Task { await viewModel.refreshSelectedListing() } }
+                            }
+                        } else if viewModel.filteredReviews
+                            .isEmpty {
+
+                            emptyState(
+                                icon: "star.bubble",
+                                title: "No reviews yet",
+                                message:
+                                    "Customer reviews will appear here once they are submitted."
+                            )
+                            .frame(
+                                minHeight: 240
+                            )
+
+                        } else {
+
+                            ForEach(
+                                viewModel.filteredReviews
+                            ) { review in
+
+                                switch review.contentStatus {
+
+                                case .visible:
+
+                                    reviewCard(review)
+
+                                case .underReview:
+
+                                    moderationNotice(
+                                        review,
+                                        removed: false
+                                    )
+
+                                case .removed:
+
+                                    moderationNotice(
+                                        review,
+                                        removed: true
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.top, 6)
+                    .padding(.bottom, 20)
+                }
+                .scrollIndicators(.hidden)
+                .refreshable { await viewModel.refreshSelectedListing() }
+            }
+        }
+    }
+
+    // MARK: - Listing Selector
+
+    private var listingSelector: some View {
+
+        VStack(
+            alignment: .leading,
+            spacing: 6
+        ) {
+
+            Text("My listings")
+                .font(.system(
+                    size: 13,
+                    weight: .medium,
+                    design: .rounded
+                ))
+                .foregroundStyle(Color.phInk2)
+
+            Menu {
+
+                ForEach(
+                    viewModel.myListings
+                ) { listing in
+
+                    Button {
+
+                        viewModel.selectListing(
+                            listing.id
+                        )
+
+                        postedReviewID = nil
+
+                    } label: {
+
+                        if listing.id ==
+                            viewModel.selectedListing?.id {
+
+                            Label(
+                                listing.title,
+                                systemImage: "checkmark"
+                            )
+
+                        } else {
+
+                            Text(listing.title)
                         }
                     }
                 }
-                .padding(.horizontal, 20)
-                .padding(.top, 6)
-                .padding(.bottom, 20)
+
+            } label: {
+
+                HStack {
+
+                    Text(viewModel.activityName)
+                        .font(.system(
+                            size: 15,
+                            weight: .medium,
+                            design: .rounded
+                        ))
+
+                    Spacer()
+
+                    Image(
+                        systemName: "chevron.down"
+                    )
+                    .font(.system(size: 12))
+                }
+                .foregroundStyle(Color.phInk)
+                .padding(14)
+                .background(
+                    Color.phSurface,
+                    in: RoundedRectangle(
+                        cornerRadius: 12
+                    )
+                )
+                .overlay {
+
+                    RoundedRectangle(
+                        cornerRadius: 12
+                    )
+                    .strokeBorder(
+                        Color.phLine,
+                        lineWidth: 1
+                    )
+                }
             }
-            .scrollIndicators(.hidden)
         }
     }
 
@@ -203,9 +351,23 @@ struct ReviewsHomeView: View {
 
         HStack(spacing: 14) {
 
-            ReviewPotteryThumbnail()
+            Image(
+                systemName: "calendar"
+            )
+            .font(.system(size: 24))
+            .foregroundStyle(Color.phInk2)
+            .frame(width: 60, height: 60)
+            .background(
+                Color.phSand,
+                in: RoundedRectangle(
+                    cornerRadius: 12
+                )
+            )
 
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(
+                alignment: .leading,
+                spacing: 4
+            ) {
 
                 Text(viewModel.activityName)
                     .font(.system(
@@ -215,24 +377,29 @@ struct ReviewsHomeView: View {
                     ))
                     .foregroundStyle(Color.phInk)
 
-                ReviewStars(rating: 5)
+                ReviewStars(
+                    rating: viewModel.averageRating ?? 0
+                )
 
-                Text("\(viewModel.reviewCount) reviews")
-                    .font(.system(
-                        size: 12,
-                        weight: .medium,
-                        design: .rounded
-                    ))
-                    .foregroundStyle(Color.phInk2)
+                Text(
+                    "\(viewModel.reviewCount) ratings"
+                )
+                .font(.system(
+                    size: 12,
+                    design: .rounded
+                ))
+                .foregroundStyle(Color.phInk2)
             }
 
             Spacer(minLength: 0)
 
             Text(
-                String(
-                    format: "%.1f",
-                    viewModel.averageRating
-                )
+                viewModel.averageRating.map {
+                    String(
+                        format: "%.1f",
+                        $0
+                    )
+                } ?? "—"
             )
             .font(.system(
                 size: 30,
@@ -244,7 +411,7 @@ struct ReviewsHomeView: View {
         .reviewCardStyle()
     }
 
-    // MARK: - Filters
+    // MARK: - Review Filters
 
     private var filterSection: some View {
 
@@ -262,11 +429,14 @@ struct ReviewsHomeView: View {
 
                     ReviewFilterChip(
                         title: filter.rawValue,
+
                         isSelected:
-                            viewModel.selectedFilter == filter
+                            viewModel.selectedFilter
+                            == filter
                     ) {
 
-                        viewModel.selectedFilter = filter
+                        viewModel.selectedFilter =
+                            filter
                     }
                 }
             }
@@ -279,39 +449,63 @@ struct ReviewsHomeView: View {
         _ review: Review
     ) -> some View {
 
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(
+            alignment: .leading,
+            spacing: 8
+        ) {
 
             HStack(spacing: 0) {
 
-                ReviewReviewerInfo(review: review)
-                    .contentShape(Rectangle())
-                    .onTapGesture {
-
-                        if review.canReply {
-
-                            toastMessage = nil
-                            replyTarget = review
-                        }
-                    }
+                ReviewReviewerInfo(
+                    review: review
+                )
 
                 Button {
 
                     toastMessage = nil
-                    reportTarget = review
+
+                    if review.hasReported {
+
+                        requestCancelReport(
+                            review
+                        )
+
+                    } else {
+
+                        reportTarget = review
+                    }
 
                 } label: {
 
                     ReviewIcon(
                         name: "ReviewFlag",
                         size: 17,
-                        color: .phInk2
+                        color: review.hasReported
+                            ? .phBrand
+                            : .phInk2
                     )
-                    .frame(width: 44, height: 44)
+                    .frame(
+                        width: 44,
+                        height: 44
+                    )
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(
-                    "Report \(review.reviewerName)'s review"
+                    review.hasReported
+                        ? "Cancel report"
+                        : "Report review"
                 )
+            }
+
+            if review.isReviewEdited {
+
+                Text("Edited")
+                    .font(.system(
+                        size: 11,
+                        design: .rounded
+                    ))
+                    .italic()
+                    .foregroundStyle(Color.phInk2)
             }
 
             Text(review.comment)
@@ -320,19 +514,66 @@ struct ReviewsHomeView: View {
                     design: .rounded
                 ))
                 .foregroundStyle(Color.phInk)
-                .frame(
-                    maxWidth: .infinity,
-                    alignment: .leading
-                )
+
+            if let photoData = review.photoData {
+                ReviewPhotoView(data: photoData)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, 6)
+            }
+
+            if review.hasReported {
+
+                HStack(spacing: 10) {
+
+                    Text("Reported")
+                        .font(.system(
+                            size: 12,
+                            weight: .medium,
+                            design: .rounded
+                        ))
+                        .foregroundStyle(Color.phInk2)
+
+                    Button("Cancel report") {
+
+                        requestCancelReport(review)
+                    }
+                    .font(.system(
+                        size: 12,
+                        design: .rounded
+                    ))
+                    .foregroundStyle(Color.phBrand)
+                    .buttonStyle(.plain)
+                }
+            }
 
             if let reply = review.providerReply {
 
                 ReviewProviderReply(
-                    providerName: viewModel.providerName,
-                    reply: reply
+                    providerName:
+                        viewModel.providerName,
+                    reply: reply,
+                    isEdited:
+                        review.isReplyEdited
                 )
 
-                replyActions(review)
+                if review.canReply {
+
+                    replyActions(review)
+                }
+
+            } else if review.replyStatus
+                        == .underReview {
+
+                replyNotice(
+                    "Reply hidden while under review."
+                )
+
+            } else if review.replyStatus
+                        == .removed {
+
+                replyNotice(
+                    "Reply removed."
+                )
 
             } else if review.canReply {
 
@@ -344,6 +585,125 @@ struct ReviewsHomeView: View {
             alignment: .leading
         )
         .reviewCardStyle()
+    }
+
+    // MARK: - Moderation Notice
+
+    private func moderationNotice(
+        _ review: Review,
+        removed: Bool
+    ) -> some View {
+
+        HStack(
+            alignment: .top,
+            spacing: 12
+        ) {
+
+            ReviewIcon(
+                name: "ReviewShield",
+                size: 16,
+                color: .phInk2
+            )
+            .frame(width: 36, height: 36)
+            .background(
+                Color.phSurface,
+                in: Circle()
+            )
+
+            VStack(
+                alignment: .leading,
+                spacing: 6
+            ) {
+
+                Text(
+                    removed
+                        ? "Review content removed"
+                        : "Hidden while under review"
+                )
+                .font(.system(
+                    size: 15,
+                    weight: .medium,
+                    design: .rounded
+                ))
+                .foregroundStyle(Color.phInk)
+
+                Text(
+                    removed
+                        ? "The comment is no longer available."
+                        : "This review is awaiting moderation."
+                )
+                .font(.system(
+                    size: 13,
+                    design: .rounded
+                ))
+                .foregroundStyle(Color.phInk2)
+
+                if review.hasReported
+                    && !removed {
+
+                    Button("Cancel report") {
+
+                        requestCancelReport(
+                            review
+                        )
+                    }
+                    .font(.system(
+                        size: 14,
+                        design: .rounded
+                    ))
+                    .foregroundStyle(Color.phBrand)
+                    .buttonStyle(.plain)
+                }
+            }
+
+            Spacer(minLength: 0)
+        }
+        .padding(14)
+        .background(
+            Color.phSand,
+            in: RoundedRectangle(
+                cornerRadius: 18
+            )
+        )
+        .overlay {
+
+            RoundedRectangle(
+                cornerRadius: 18
+            )
+            .strokeBorder(
+                Color.phInk3,
+                style: StrokeStyle(
+                    lineWidth: 1,
+                    dash: [6, 4]
+                )
+            )
+        }
+    }
+
+    private func replyNotice(
+        _ message: String
+    ) -> some View {
+
+        Label(
+            message,
+            systemImage: "shield"
+        )
+        .font(.system(
+            size: 13,
+            design: .rounded
+        ))
+        .foregroundStyle(Color.phInk2)
+        .padding(12)
+        .frame(
+            maxWidth: .infinity,
+            alignment: .leading
+        )
+        .background(
+            Color.phSand,
+            in: RoundedRectangle(
+                cornerRadius: 12
+            )
+        )
     }
 
     // MARK: - Reply Button
@@ -388,7 +748,7 @@ struct ReviewsHomeView: View {
         .buttonStyle(.plain)
     }
 
-    // MARK: - Reply Actions
+    // MARK: - Edit and Delete Reply
 
     private func replyActions(
         _ review: Review
@@ -396,27 +756,17 @@ struct ReviewsHomeView: View {
 
         HStack(spacing: 16) {
 
-            Button {
+            Button("Edit reply") {
 
                 toastMessage = nil
                 replyTarget = review
-
-            } label: {
-
-                Text("Edit reply")
-                    .font(.system(
-                        size: 14,
-                        design: .rounded
-                    ))
-                    .foregroundStyle(Color.phBrand)
             }
-            .buttonStyle(.plain)
 
             Rectangle()
                 .fill(Color.phLine)
                 .frame(width: 1, height: 14)
 
-            Button {
+            Button("Delete reply") {
 
                 toastMessage = nil
 
@@ -425,21 +775,17 @@ struct ReviewsHomeView: View {
                         reviewID: review.id,
                         kind: .deleteReply
                     )
-
-            } label: {
-
-                Text("Delete reply")
-                    .font(.system(
-                        size: 14,
-                        design: .rounded
-                    ))
-                    .foregroundStyle(Color.phBrand)
             }
-            .buttonStyle(.plain)
         }
+        .font(.system(
+            size: 14,
+            design: .rounded
+        ))
+        .foregroundStyle(Color.phBrand)
+        .buttonStyle(.plain)
     }
 
-    // MARK: - Reply Posted Screen
+    // MARK: - Posted Reply Screen
 
     private func postedReviewScreen(
         _ review: Review
@@ -458,96 +804,117 @@ struct ReviewsHomeView: View {
 
             ScrollView {
 
-                VStack(
-                    alignment: .leading,
-                    spacing: 8
-                ) {
-
-                    ReviewReviewerInfo(
-                        review: review,
-                        showDate: false,
-                        starSize: 14
-                    )
-
-                    Text(review.comment)
-                        .font(.system(
-                            size: 15,
-                            weight: .medium,
-                            design: .rounded
-                        ))
-                        .foregroundStyle(Color.phInk2)
-
-                    if let reply = review.providerReply {
-
-                        ReviewProviderReply(
-                            providerName:
-                                viewModel.providerName,
-                            reply: reply
-                        )
-
-                        replyActions(review)
-
-                    } else {
-
-                        replyButton(review)
-                    }
-                }
-                .frame(
-                    maxWidth: .infinity,
-                    alignment: .leading
-                )
-                .reviewCardStyle()
-                .padding(.horizontal, 20)
-                .padding(.top, 6)
+                reviewCard(review)
+                    .padding(.horizontal, 20)
+                    .padding(.top, 6)
             }
             .scrollIndicators(.hidden)
         }
     }
 
-    // MARK: - Confirm Action
+    // MARK: - Empty State
+
+    private func emptyState(
+        icon: String,
+        title: String,
+        message: String
+    ) -> some View {
+
+        VStack(spacing: 12) {
+
+            Image(systemName: icon)
+                .font(.system(size: 32))
+                .foregroundStyle(Color.phInk2)
+                .frame(width: 72, height: 72)
+                .background(
+                    Color.phSand,
+                    in: Circle()
+                )
+
+            Text(title)
+                .font(.system(
+                    size: 20,
+                    weight: .semibold,
+                    design: .rounded
+                ))
+                .foregroundStyle(Color.phInk)
+
+            Text(message)
+                .font(.system(
+                    size: 14,
+                    design: .rounded
+                ))
+                .foregroundStyle(Color.phInk2)
+                .multilineTextAlignment(.center)
+        }
+        .padding(24)
+        .frame(
+            maxWidth: .infinity,
+            maxHeight: .infinity
+        )
+    }
+
+    // MARK: - Request Report Cancellation
+
+    private func requestCancelReport(
+        _ review: Review
+    ) {
+
+        toastMessage = nil
+
+        confirmationTarget =
+            ReviewConfirmationRequest(
+                reviewID: review.id,
+                kind: .cancelReport
+            )
+    }
+
+    // MARK: - Confirmation Actions
 
     private func confirmAction(
         _ request: ReviewConfirmationRequest
-    ) {
+    ) async {
 
         switch request.kind {
 
         case .cancelReport:
 
-            if viewModel.cancelReport(
-                reviewID: request.reviewID
-            ) {
+            let success =
+                await viewModel.cancelReport(
+                    reviewID: request.reviewID
+                )
 
-                showToast("Report cancelled.")
-
-            } else {
-
-                showToast("Unable to cancel report.")
-            }
+            showToast(
+                success
+                    ? "Report cancelled."
+                    : "Unable to cancel report."
+            )
 
         case .deleteReply:
 
-            if viewModel.deleteReply(
-                reviewID: request.reviewID
-            ) {
+            let success =
+                await viewModel.deleteReply(
+                    reviewID: request.reviewID
+                )
 
-                if postedReviewID == request.reviewID {
+            if success {
 
-                    postedReviewID = nil
-                }
-
-                showToast("Reply deleted.")
-
-            } else {
-
-                showToast("Unable to delete reply.")
+                postedReviewID = nil
             }
+
+            showToast(
+                success
+                    ? "Reply deleted."
+                    : "Unable to delete reply."
+            )
         }
     }
 
-    // MARK: - Toast Message
+    // MARK: - Toast
 
-    private func showToast(_ message: String) {
+    private func showToast(
+        _ message: String
+    ) {
 
         toastMessage = message
         toastID = UUID()
@@ -560,7 +927,7 @@ struct ReviewsHomeView: View {
         HStack(spacing: 10) {
 
             ReviewIcon(
-                name: "ReviewCheck",
+                name: "ReviewInfo",
                 size: 18,
                 color: .phSurface
             )
@@ -578,7 +945,9 @@ struct ReviewsHomeView: View {
         .padding(.vertical, 14)
         .background(
             Color.phInk,
-            in: RoundedRectangle(cornerRadius: 16)
+            in: RoundedRectangle(
+                cornerRadius: 16
+            )
         )
         .shadow(
             color: .black.opacity(0.16),
@@ -590,7 +959,8 @@ struct ReviewsHomeView: View {
 
 // MARK: - Confirmation Request
 
-private struct ReviewConfirmationRequest: Identifiable {
+private struct ReviewConfirmationRequest:
+    Identifiable {
 
     enum Kind {
 
@@ -619,9 +989,11 @@ private struct ReviewConfirmationRequest: Identifiable {
         switch kind {
 
         case .cancelReport:
-            return "The review will become visible again."
+
+            return "Your report will be withdrawn."
 
         case .deleteReply:
+
             return "Your reply will be removed from this review."
         }
     }

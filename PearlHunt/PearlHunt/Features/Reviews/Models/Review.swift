@@ -2,18 +2,29 @@ import Foundation
 
 struct Review: Identifiable {
 
-    let id = UUID()
+    let id: UUID
 
     let reviewerName: String
     let initials: String
-    let rating: Int
-    let date: String
-    let day: Int
-    let comment: String
 
-    var canReply = true
-    var providerReply: String? = nil
-    var reportReason: ReviewReportReason? = nil
+    let rating: Double
+    let date: String
+    let createdAt: Date
+
+    let comment: String
+    let photoData: Data?
+
+    let canReply: Bool
+
+    let providerReply: String?
+    let isReplyEdited: Bool
+
+    let isReviewEdited: Bool
+
+    let contentStatus: ReviewContentStatus
+    let replyStatus: ReviewContentStatus?
+
+    let hasReported: Bool
 }
 
 enum ReviewFilter: String, CaseIterable {
@@ -24,43 +35,10 @@ enum ReviewFilter: String, CaseIterable {
     case highestRated = "Highest rated"
 }
 
-enum ReviewReportReason: String, CaseIterable {
+enum ReviewReportReason: String, CaseIterable, Codable {
 
     case spam = "Spam or advertising"
     case offensiveOrAbusive = "Offensive or abusive"
     case fake = "Fake or misleading"
     case other = "Other"
-}
-
-extension Review {
-
-    static let sampleReviews: [Review] = [
-
-        Review(
-            reviewerName: "Maryam S.",
-            initials: "MS",
-            rating: 5,
-            date: "24 Oct",
-            day: 24,
-            comment: "Loved it! The instructor explained everything clearly and the studio is beautiful."
-        ),
-
-        Review(
-            reviewerName: "Noor A.",
-            initials: "NA",
-            rating: 3,
-            date: "18 Oct",
-            day: 18,
-            comment: "Fun session, but it ran 20 minutes late."
-        ),
-
-        Review(
-            reviewerName: "Yusuf H.",
-            initials: "YH",
-            rating: 4,
-            date: "20 Oct",
-            day: 20,
-            comment: "Great for beginners. Book the morning slot — it gets busy later."
-        )
-    ]
 }

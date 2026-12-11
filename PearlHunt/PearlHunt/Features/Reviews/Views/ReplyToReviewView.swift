@@ -10,6 +10,7 @@ struct ReplyToReviewView: View {
 
     @State private var reply: String
     @State private var showValidation = false
+    @State private var isSubmitting = false
 
     init(
         review: Review,
@@ -31,7 +32,9 @@ struct ReplyToReviewView: View {
         VStack(spacing: 0) {
 
             ReviewHeader(
-                title: "Reply to review",
+                title: review.providerReply == nil
+                    ? "Reply to review"
+                    : "Edit reply",
                 onBack: {
 
                     dismiss()
@@ -59,6 +62,8 @@ struct ReplyToReviewView: View {
 
             bottomBar
         }
+        .disabled(isSubmitting)
+        .interactiveDismissDisabled(isSubmitting)
         .phScreenBackground()
         .alert(
             "Unable to post reply",
@@ -70,7 +75,7 @@ struct ReplyToReviewView: View {
         } message: {
 
             Text(
-                "Enter a reply of up to 300 characters."
+                viewModel.storageError ?? "Enter a reply of up to 500 characters."
             )
         }
     }
@@ -89,7 +94,7 @@ struct ReplyToReviewView: View {
                     starSize: 14
                 )
 
-                Text("2 days ago")
+                Text(review.date)
                     .font(.system(
                         size: 12,
                         weight: .medium,
@@ -246,21 +251,18 @@ struct ReplyToReviewView: View {
                 .fill(Color.phLine)
                 .frame(height: 1)
 
-            PHButton("Post reply") {
+            PHButton(
+                review.providerReply == nil
+                    ? "Post reply"
+                    : "Save changes"
+            ) {
 
-                let success = viewModel.postReply(
-                    reviewID: review.id,
-                    reply: reply
-                )
-
-                if success {
-
-                    onPosted()
-                    dismiss()
-
-                } else {
-
-                    showValidation = true
+                guard !isSubmitting else { return }
+                isSubmitting = true
+                Task {
+                    let success = await viewModel.postReply(reviewID: review.id, reply: reply)
+                    isSubmitting = false
+                    if success { onPosted(); dismiss() } else { showValidation = true }
                 }
             }
             .padding(.horizontal, 20)
@@ -272,13 +274,4 @@ struct ReplyToReviewView: View {
             )
         )
     }
-}
-
-#Preview {
-
-    ReplyToReviewView(
-        review: Review.sampleReviews[1],
-        viewModel: ReviewsViewModel(),
-        onPosted: {}
-    )
 }
