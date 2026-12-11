@@ -10,6 +10,7 @@ struct Booking: Identifiable, Codable, Hashable {
     var providerName: String
     var location: String
     var userId: String
+    var userName: String?
     var slotId: String
     var startDate: Date
     var endDate: Date
