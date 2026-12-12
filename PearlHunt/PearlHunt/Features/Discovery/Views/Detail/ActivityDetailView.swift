@@ -6,6 +6,8 @@ struct ActivityDetailView: View {
     let listingId: String
 
     @Environment(DiscoveryStore.self) private var store
+    @Environment(ReviewsStore.self) private var reviewsStore
+    @Environment(SessionStore.self) private var session
     @State private var showReport = false
 
     var body: some View {
@@ -20,6 +22,23 @@ struct ActivityDetailView: View {
         .phScreenBackground()
         .toolbar(.hidden, for: .tabBar)
         .navigationBarTitleDisplayMode(.inline)
+        // Load this activity's reviews (F7) so the rating matches the Reviews screen.
+        .task(id: listingId) {
+            guard let listing = store.listing(id: listingId).flatMap({ ReviewListing(listing: $0) }),
+                  let actor = ReviewActor(user: session.currentUser) else { return }
+            await reviewsStore.refresh(listing: listing, actor: actor)
+        }
+    }
+
+    /// Live F7 rating once the reviews have loaded, the listing's saved rating until then.
+    private func ratingLine(_ listing: Listing) -> String {
+        guard reviewsStore.hasLoaded(listingID: listingId) else {
+            return "\(listing.ratingText) (\(listing.reviewCount) reviews)"
+        }
+        let summary = reviewsStore.ratingSummary(for: listingId)
+        guard let average = summary.average else { return "No reviews yet" }
+        let count = summary.count == 1 ? "1 review" : "\(summary.count) reviews"
+        return "\(average.formatted(.number.precision(.fractionLength(1)))) (\(count))"
     }
 
     private func content(_ listing: Listing) -> some View {
@@ -41,7 +60,7 @@ struct ActivityDetailView: View {
                         HStack(spacing: PHSpacing.xs) {
                             HStack(spacing: 3) {
                                 Image(systemName: "star.fill").foregroundStyle(Color.phStar).imageScale(.small)
-                                Text("\(listing.ratingText) (\(listing.reviewCount) reviews)")
+                                Text(ratingLine(listing))
                                     .foregroundStyle(Color.phInk2)
                             }
                             NavigationLink("See reviews", value: DiscoveryRoute.reviews(listingId))

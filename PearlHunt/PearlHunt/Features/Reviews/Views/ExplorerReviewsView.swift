@@ -332,7 +332,7 @@ struct ExplorerReviewsView: View {
                     size: 11
                 )
 
-                Text("\(summary.count) reviews")
+                Text(summary.count == 1 ? "1 review" : "\(summary.count) reviews")
                     .font(.system(size: 11))
                     .foregroundStyle(Color.phInk2)
             }

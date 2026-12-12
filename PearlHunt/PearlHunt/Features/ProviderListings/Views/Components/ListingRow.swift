@@ -14,6 +14,7 @@ struct ListingRow: View {
                     Text(listing.title)
                         .font(.phHeadline)
                         .foregroundStyle(Color.phInk)
+                        .lineLimit(2)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     ListingStatusTag(status: listing.status)
                 }

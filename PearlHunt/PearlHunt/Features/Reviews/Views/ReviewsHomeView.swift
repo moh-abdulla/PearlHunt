@@ -315,6 +315,7 @@ struct ReviewsHomeView: View {
                             weight: .medium,
                             design: .rounded
                         ))
+                        .lineLimit(1)
 
                     Spacer()
 
@@ -375,6 +376,7 @@ struct ReviewsHomeView: View {
                         weight: .medium,
                         design: .rounded
                     ))
+                    .lineLimit(2)
                     .foregroundStyle(Color.phInk)
 
                 ReviewStars(

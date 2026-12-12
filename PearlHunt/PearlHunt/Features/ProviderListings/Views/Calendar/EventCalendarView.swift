@@ -181,6 +181,7 @@ struct EventSlotCard: View {
                 Text(slot.activityTitle)
                     .font(.phHeadline)
                     .foregroundStyle(Color.phInk)
+                    .lineLimit(2)
                 Spacer()
                 Label(ProviderDateFormat.time(slot.startDate), systemImage: "clock")
                     .font(.phSubhead)

@@ -249,4 +249,5 @@ struct LoadingCards: View {
     DiscoveryHomeView()
         .environment(SessionStore())
         .environment(DiscoveryStore())
+        .environment(ReviewsStore())
 }

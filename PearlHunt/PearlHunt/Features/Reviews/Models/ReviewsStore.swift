@@ -72,6 +72,11 @@ final class ReviewsStore {
         }
     }
 
+    /// True once this listing's reviews have been read from Firestore for the current user.
+    func hasLoaded(listingID: String) -> Bool {
+        loadedListings.contains(listingID)
+    }
+
     // MARK: - Firebase writing (local mode is for tests only)
 
     private func ready(listingID: String, actor: ReviewActor) -> Bool {

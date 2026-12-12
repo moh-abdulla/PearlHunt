@@ -540,7 +540,7 @@ struct WriteReviewView: View {
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel(
-                                "\(Double(star) - 0.5) stars"
+                                "\((Double(star) - 0.5).formatted()) stars"
                             )
 
                             // Full Star
