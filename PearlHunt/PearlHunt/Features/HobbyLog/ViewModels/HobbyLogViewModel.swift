@@ -12,10 +12,30 @@ struct MonthSection: Identifiable {
 final class HobbyLogViewModel {
     private(set) var entries: [HobbyEntry] = []
     var selectedCategory: String?
+    private(set) var isLoading = false
+    var errorMessage: String?
 
-    func load() {
-        // sprint 2: load the user's entries from firestore instead
-        entries = HobbyEntry.samples.sorted { $0.date > $1.date }
+    private let service = HobbyLogService()
+
+    func load(userId: String?) async {
+        guard let userId else {
+            entries = []
+            return
+        }
+        isLoading = true
+        defer { isLoading = false }
+        do {
+            entries = try await service.fetchEntries(userId: userId)
+            errorMessage = nil
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    // this is called after the new entry screen saves, so the list updates without reloading
+    func add(_ entry: HobbyEntry) {
+        entries.append(entry)
+        entries.sort { $0.date > $1.date }
     }
 
     var categories: [String] {
