@@ -17,6 +17,9 @@ struct HobbyEntry: Identifiable, Codable, Hashable {
     var dateText: String {
         date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
     }
+    
+    static let categories = ["Pottery", "Painting", "Calligraphy", "Arts & crafts", "Cooking", "Water sports", "Kayaking", "Outdoors"]
+    static let notesLimit = 280
 }
 
 enum EntryVisibility: String, Codable, CaseIterable {
