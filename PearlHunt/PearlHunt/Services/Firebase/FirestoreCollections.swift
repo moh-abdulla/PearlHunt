@@ -4,6 +4,10 @@ import Foundation
 /// Add a constant for your feature's collections when you need them.
 enum FirestoreCollections {
     static let users = "users"
+    static let events = "events"                    // F10 Events
+    static let badges = "badges"                    // F9 Badges
+    static let userBadges = "userBadges"            // F9 Badges - user
+    static let auditLogs = "auditLogs"              // F9 & F10 Audit Logs
     static let listings = "listings"                // F2 · Listing
     static let timeSlots = "timeSlots"              // F2 · ListingSlot, booked by F4
     static let bookings = "bookings"                // F4 · Booking, read by F2
