@@ -42,10 +42,35 @@ enum BookingTab: String, CaseIterable, Identifiable {
 final class MyBookingsViewModel {
     var selectedTab: BookingTab = .upcoming
     private(set) var bookings: [Booking] = []
+    private(set) var isLoading = false
+    var errorMessage: String?
 
-    func load() {
-        // sprint 2: load the user's bookings from firestore instead
-        bookings = Booking.samples
+    private let service = BookingService()
+
+    func load(userId: String?) async {
+        guard let userId else {
+            bookings = []
+            return
+        }
+        isLoading = true
+        defer { isLoading = false }
+        do {
+            bookings = try await service.fetchBookings(userId: userId)
+            errorMessage = nil
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func cancel(_ booking: Booking) async {
+        do {
+            try await service.cancelBooking(booking)
+            if let index = bookings.firstIndex(where: { $0.id == booking.id }) {
+                bookings[index].status = .cancelled
+            }
+        } catch {
+            errorMessage = "Couldn't cancel the booking. \(error.localizedDescription)"
+        }
     }
 
     var visibleBookings: [Booking] {
