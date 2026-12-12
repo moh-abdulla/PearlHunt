@@ -414,7 +414,9 @@ struct WriteReviewView: View {
             PHButton(
                 existingReview == nil
                     ? "Submit review"
-                    : "Save changes"
+                    : "Save changes",
+                // Uploading a photo to Cloudinary can take a few seconds.
+                isLoading: isSubmitting
             ) {
 
                 editorFocused = false

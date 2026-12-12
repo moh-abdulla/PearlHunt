@@ -30,9 +30,11 @@ struct ActivityDetailView: View {
         }
     }
 
-    /// Live F7 rating once the reviews have loaded, the listing's saved rating until then.
+    /// Live F7 rating once the reviews have loaded; the listing's saved rating only if loading failed.
     private func ratingLine(_ listing: Listing) -> String {
         guard reviewsStore.hasLoaded(listingID: listingId) else {
+            // Don't flash the listing's saved rating while the live one loads.
+            if reviewsStore.storageError == nil { return "Loading reviews…" }
             return "\(listing.ratingText) (\(listing.reviewCount) reviews)"
         }
         let summary = reviewsStore.ratingSummary(for: listingId)
