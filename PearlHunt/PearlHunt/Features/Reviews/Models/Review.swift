@@ -25,6 +25,7 @@ struct Review: Identifiable {
     let replyStatus: ReviewContentStatus?
 
     let hasReported: Bool
+    var canReport = true
 }
 
 enum ReviewFilter: String, CaseIterable {

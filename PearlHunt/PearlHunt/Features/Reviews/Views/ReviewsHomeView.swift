@@ -462,41 +462,45 @@ struct ReviewsHomeView: View {
                     review: review
                 )
 
-                Button {
+                // Hidden once an admin has decided on this provider's report.
+                if review.canReport {
 
-                    toastMessage = nil
+                    Button {
 
-                    if review.hasReported {
+                        toastMessage = nil
 
-                        requestCancelReport(
-                            review
+                        if review.hasReported {
+
+                            requestCancelReport(
+                                review
+                            )
+
+                        } else {
+
+                            reportTarget = review
+                        }
+
+                    } label: {
+
+                        ReviewIcon(
+                            name: "ReviewFlag",
+                            size: 17,
+                            color: review.hasReported
+                                ? .phBrand
+                                : .phInk2
                         )
-
-                    } else {
-
-                        reportTarget = review
+                        .frame(
+                            width: 44,
+                            height: 44
+                        )
                     }
-
-                } label: {
-
-                    ReviewIcon(
-                        name: "ReviewFlag",
-                        size: 17,
-                        color: review.hasReported
-                            ? .phBrand
-                            : .phInk2
-                    )
-                    .frame(
-                        width: 44,
-                        height: 44
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(
+                        review.hasReported
+                            ? "Cancel report"
+                            : "Report review"
                     )
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(
-                    review.hasReported
-                        ? "Cancel report"
-                        : "Report review"
-                )
             }
 
             if review.isReviewEdited {

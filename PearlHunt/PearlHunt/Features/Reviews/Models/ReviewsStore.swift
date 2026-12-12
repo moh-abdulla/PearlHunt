@@ -660,6 +660,20 @@ final class ReviewsStore {
         }
     }
 
+    /// True when an admin already decided on this user's report (dismissed or upheld).
+    /// Each account reports a piece of content once, so the report option stays hidden.
+    func wasReportDecided(
+        _ target: ReviewContentTarget,
+        actorID: String
+    ) -> Bool {
+
+        reports.contains {
+            $0.target == target
+            && $0.reporterID == actorID
+            && ($0.state == .dismissed || $0.state == .upheld)
+        }
+    }
+
     // MARK: - Submit Report
 
     @discardableResult

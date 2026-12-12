@@ -209,6 +209,11 @@ final class ReviewsViewModel {
                 hasReported: store.hasReported(
                     target,
                     actorID: actor.id
+                ),
+
+                canReport: !store.wasReportDecided(
+                    target,
+                    actorID: actor.id
                 )
             )
         }

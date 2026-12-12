@@ -529,7 +529,8 @@ struct ExplorerReviewsView: View {
 
                     reviewerInformation(review)
 
-                    if !isOwner {
+                    if !isOwner,
+                       !store.wasReportDecided(target, actorID: actor.id) {
 
                         reportButton(
                             target: target,
@@ -660,7 +661,8 @@ struct ExplorerReviewsView: View {
                             reply.editedAt != nil
                     )
 
-                    if reply.authorID != actor.id {
+                    if reply.authorID != actor.id,
+                       !store.wasReportDecided(target, actorID: actor.id) {
 
                         reportButton(
                             target: target,

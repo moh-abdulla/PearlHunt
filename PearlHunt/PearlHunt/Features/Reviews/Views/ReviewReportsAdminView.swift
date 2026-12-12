@@ -60,6 +60,7 @@ struct ReviewReportsAdminView: View {
 
     private func load() async {
         guard let actor else { return }
+        message = nil
         await store.loadReportedReviews(actor: actor)
     }
 
