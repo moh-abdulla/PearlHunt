@@ -32,10 +32,9 @@ enum DiscoveryRoute: Hashable {
             // F6 (Messaging) owns this screen; its placeholder content is shown until it's ready.
             PlaceholderContent(systemImage: "bubble.left.and.bubble.right")
                 .navigationTitle("Messages")
-        case .reviews:
-            // F7 (Reviews & Ratings) shows the reviews for this activity.
-            PlaceholderContent(systemImage: "star.bubble")
-                .navigationTitle("Reviews")
+        case .reviews(let id):
+            // F7 (Reviews & Ratings): read, write and report reviews for this activity.
+            ActivityReviewsView(listingId: id)
         case .booking(let id):
             // Pick a time slot. Full slots offer the waitlist (F15); open slots continue to Booking (F4).
             ChooseSlotView(listingId: id)

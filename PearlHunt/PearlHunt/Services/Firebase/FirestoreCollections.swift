@@ -11,4 +11,6 @@ enum FirestoreCollections {
     static let savedActivities = "savedActivities"  // F1 · subcollection of users/{uid}
     static let reports = "reports"                  // F1 listing reports, moderated by F7 / F10
     static let waitlist = "waitlist"                // F15 · WaitlistEntry
+    static let reviews = "reviews"                  // F7 · reviews/{listingID}/entries/{authorID}
+    static let reviewReports = "reviewReports"      // F7 · reviewReports/{listingID}/entries/{reportID}
 }
