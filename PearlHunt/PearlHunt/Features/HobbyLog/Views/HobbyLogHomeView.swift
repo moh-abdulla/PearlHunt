@@ -2,11 +2,17 @@ import SwiftUI
 
 // this here is shown inside the profile tab, the profile already has the NavigationStack
 struct HobbyLogHomeView: View {
+    @Environment(SessionStore.self) private var session
     @State private var viewModel = HobbyLogViewModel()
+    @State private var showNewEntry = false
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: PHSpacing.l) {
+                if let error = viewModel.errorMessage {
+                    MessageBanner(text: error)
+                }
+
                 HStack(spacing: PHSpacing.xs) {
                     StatBox(value: viewModel.totalCount, label: "Experiences")
                     StatBox(value: viewModel.categoryCount, label: "Categories")
@@ -29,10 +35,17 @@ struct HobbyLogHomeView: View {
                     .scrollClipDisabled()
                 }
 
-                if viewModel.filteredEntries.isEmpty {
+                if viewModel.isLoading && viewModel.entries.isEmpty {
+                    ProgressView()
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, PHSpacing.xl)
+                } else if viewModel.filteredEntries.isEmpty {
                     EmptyStateView(systemImage: "book.closed",
                                    title: "No entries yet",
-                                   message: "Log an activity you did to start your hobby journey.")
+                                   message: "Log an activity you did to start your hobby journey.",
+                                   actionTitle: "Add an entry") {
+                        showNewEntry = true
+                    }
                 } else {
                     ForEach(viewModel.sections) { section in
                         VStack(alignment: .leading, spacing: PHSpacing.s) {
@@ -47,16 +60,23 @@ struct HobbyLogHomeView: View {
             .padding(PHSpacing.l)
             .animation(.snappy, value: viewModel.selectedCategory)
         }
+        .refreshable { await viewModel.load(userId: session.currentUser?.id) }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                // new entry screen comes in sprint 2
-                Button {} label: {
+                Button {
+                    showNewEntry = true
+                } label: {
                     Image(systemName: "plus")
                 }
                 .accessibilityLabel("Add entry")
             }
         }
-        .onAppear { viewModel.load() }
+        .sheet(isPresented: $showNewEntry) {
+            NewEntryView { entry in
+                viewModel.add(entry)
+            }
+        }
+        .task { await viewModel.load(userId: session.currentUser?.id) }
     }
 }
 
@@ -87,7 +107,7 @@ struct EntryCard: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: PHSpacing.s) {
-            CategoryThumbnail(category: entry.category, size: 64)
+            thumbnail
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(entry.title)
@@ -96,10 +116,12 @@ struct EntryCard: View {
                 Text(entry.dateText)
                     .font(.phFootnote)
                     .foregroundStyle(Color.phInk2)
-                Text(entry.notes)
-                    .font(.phSubhead)
-                    .foregroundStyle(Color.phInk2)
-                    .lineLimit(2)
+                if !entry.notes.isEmpty {
+                    Text(entry.notes)
+                        .font(.phSubhead)
+                        .foregroundStyle(Color.phInk2)
+                        .lineLimit(2)
+                }
                 Label(entry.visibility.label, systemImage: entry.visibility.systemImage)
                     .font(.phCaption)
                     .foregroundStyle(Color.phInk3)
@@ -111,6 +133,22 @@ struct EntryCard: View {
         .phCard()
         .accessibilityElement(children: .combine)
     }
+
+    // the entry's photo from cloudinary if there actually is one, if there isn't then its the the category icon
+    @ViewBuilder
+    private var thumbnail: some View {
+        if let urlString = entry.photoURL, let url = URL(string: urlString) {
+            AsyncImage(url: url) { image in
+                image.resizable().scaledToFill()
+            } placeholder: {
+                CategoryThumbnail(category: entry.category, size: 64)
+            }
+            .frame(width: 64, height: 64)
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        } else {
+            CategoryThumbnail(category: entry.category, size: 64)
+        }
+    }
 }
 
 #Preview {
@@ -118,4 +156,5 @@ struct EntryCard: View {
         HobbyLogHomeView()
             .navigationTitle("Hobby Log")
     }
+    .environment(SessionStore())
 }
