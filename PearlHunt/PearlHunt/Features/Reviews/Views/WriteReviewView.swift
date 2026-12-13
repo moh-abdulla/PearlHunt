@@ -14,7 +14,7 @@ struct WriteReviewView: View {
     let hasAttended: Bool
     let characterLimit: Int
 
-    let onSave: (Double, String, Data?) async -> Bool
+    let onSave: @MainActor (Double, String, Data?) async -> Bool
 
     @State private var rating: Double
     @State private var comment: String
@@ -327,7 +327,7 @@ struct WriteReviewView: View {
         existingReview: ActivityReview? = nil,
         hasAttended: Bool,
         characterLimit: Int = 500,
-        onSave: @escaping (Double, String, Data?) async -> Bool
+        onSave: @escaping @MainActor (Double, String, Data?) async -> Bool
     ) {
 
         self.listing = listing
@@ -422,11 +422,32 @@ struct WriteReviewView: View {
                 editorFocused = false
 
                 guard !isSubmitting else { return }
+
+                let submittedRating = rating
+                let submittedComment = comment
+                let submittedPhoto = photoData
+                let saveAction = onSave
+
                 isSubmitting = true
-                Task {
-                    let success = await onSave(rating, comment, photoData)
+
+                Task { @MainActor in
+
+                    let success = await saveAction(
+                        submittedRating,
+                        submittedComment,
+                        submittedPhoto
+                    )
+
                     isSubmitting = false
-                    if success { dismiss() } else { showError = true }
+
+                    if success {
+
+                        dismiss()
+
+                    } else {
+
+                        showError = true
+                    }
                 }
             }
             .disabled(!canSubmit)
