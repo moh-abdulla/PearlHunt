@@ -20,6 +20,11 @@ struct Booking: Identifiable, Codable, Hashable {
     var paymentMethod: PaymentMethod
     var waitlistPosition: Int?
     var createdAt: Date
+    var paymentStatus: PaymentStatus?
+    var cardLast4: String?
+    var paidAt: Date?
+    var refundAmount: Double?
+    var cancelledAt: Date?
 
     var dateText: String {
         startDate.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
@@ -37,6 +42,10 @@ struct Booking: Identifiable, Codable, Hashable {
 
     var priceText: String {
         "BHD " + totalPrice.formatted(.number.precision(.fractionLength(0...3)))
+    }
+
+    var pricePerPerson: Double {
+        totalPrice / Double(max(people, 1))
     }
 
     static func makeReference() -> String {
@@ -67,8 +76,33 @@ enum PaymentMethod: String, Codable {
     var label: String {
         switch self {
         case .payAtVenue: "Pay at venue"
-        case .cardSimulated: "Card (simulated)"
+        case .cardSimulated: "Card (demo)"
         }
+    }
+}
+
+enum PaymentStatus: String, Codable {
+    case dueAtVenue
+    case paid
+    case refunded
+    case partlyRefunded
+    case notCharged
+
+    var label: String {
+        switch self {
+        case .dueAtVenue: "Due at venue"
+        case .paid: "Paid"
+        case .refunded: "Refunded"
+        case .partlyRefunded: "Partly refunded"
+        case .notCharged: "Not charged"
+        }
+    }
+}
+
+extension Double {
+    // money thats in bh dinars
+    var bhdText: String {
+        "BHD " + formatted(.number.precision(.fractionLength(0...3)))
     }
 }
 
