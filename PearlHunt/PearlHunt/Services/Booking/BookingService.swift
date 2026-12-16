@@ -61,11 +61,16 @@ struct BookingService {
         return saved
     }
 
-    // marks the booking cancelled and gives the spots back to the slot
-    func cancelBooking(_ booking: Booking) async throws {
+    // This marks the booking cancelled, saves the refund, and gives the spots back to the slot
+    func cancelBooking(_ booking: Booking, refund: Double, paymentStatus: PaymentStatus) async throws {
         guard let id = booking.id else { return }
         let batch = db.batch()
-        batch.updateData(["status": BookingStatus.cancelled.rawValue], forDocument: bookings.document(id))
+        batch.updateData([
+            "status": BookingStatus.cancelled.rawValue,
+            "paymentStatus": paymentStatus.rawValue,
+            "refundAmount": refund,
+            "cancelledAt": Timestamp(date: .now)
+        ], forDocument: bookings.document(id))
         batch.updateData(["bookedCount": FieldValue.increment(Int64(-booking.people))],
                          forDocument: slots.document(booking.slotId))
         try await batch.commit()

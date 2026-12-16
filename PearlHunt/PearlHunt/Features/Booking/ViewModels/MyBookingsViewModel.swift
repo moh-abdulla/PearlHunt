@@ -62,11 +62,23 @@ final class MyBookingsViewModel {
         }
     }
 
+    // it will check the cancellation policy first, then cancel and save the refund
     func cancel(_ booking: Booking) async {
+        guard CancellationPolicy.canCancel(booking) else {
+            errorMessage = "This booking starts in less than 48 hours, so it can't be cancelled."
+            return
+        }
+        let now = Date.now
+        let refund = CancellationPolicy.refundAmount(for: booking, at: now)
+        let paymentStatus = CancellationPolicy.paymentStatusAfterCancelling(booking, at: now)
+
         do {
-            try await service.cancelBooking(booking)
+            try await service.cancelBooking(booking, refund: refund, paymentStatus: paymentStatus)
             if let index = bookings.firstIndex(where: { $0.id == booking.id }) {
                 bookings[index].status = .cancelled
+                bookings[index].refundAmount = refund
+                bookings[index].paymentStatus = paymentStatus
+                bookings[index].cancelledAt = now
             }
         } catch {
             errorMessage = "Couldn't cancel the booking. \(error.localizedDescription)"

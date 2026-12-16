@@ -4,6 +4,7 @@ struct MyBookingsView: View {
     @Environment(SessionStore.self) private var session
     @State private var viewModel = MyBookingsViewModel()
     @State private var bookingToCancel: Booking?
+    @State private var bookingToView: Booking?
     @State private var bookAgainId: String?
 
     var body: some View {
@@ -35,12 +36,13 @@ struct MyBookingsView: View {
                         ForEach(viewModel.visibleBookings) { booking in
                             BookingCard(booking: booking,
                                         tab: viewModel.selectedTab,
+                                        onView: { bookingToView = booking },
                                         onCancel: { bookingToCancel = booking },
                                         onBookAgain: { bookAgainId = booking.activityId })
                         }
 
                         if viewModel.selectedTab == .upcoming {
-                            MessageBanner(text: "Free cancellation up to 48 hours before the start time.", style: .info)
+                            MessageBanner(text: CancellationPolicy.summaryText, style: .info)
                         }
                     }
                 }
@@ -62,7 +64,10 @@ struct MyBookingsView: View {
             }
             Button("Keep booking", role: .cancel) {}
         } message: { booking in
-            Text("\(booking.activityTitle) on \(booking.dateText). Your spots will be given back.")
+            Text("\(booking.activityTitle) on \(booking.dateText). \(CancellationPolicy.cancelMessage(for: booking))")
+        }
+        .navigationDestination(item: $bookingToView) { booking in
+            Text("Receipt for \(booking.reference)") // replaced by the receipt screen in the next commit
         }
         .navigationDestination(item: $bookAgainId) { activityId in
             BookingFlowView(listingId: activityId)
@@ -85,6 +90,7 @@ struct MyBookingsView: View {
 struct BookingCard: View {
     let booking: Booking
     let tab: BookingTab
+    var onView: () -> Void = {}
     var onCancel: () -> Void = {}
     var onBookAgain: () -> Void = {}
 
@@ -115,9 +121,16 @@ struct BookingCard: View {
         .phCard()
     }
 
+    private var canCancel: Bool {
+        CancellationPolicy.canCancel(booking)
+    }
+
     private var detailText: String {
         if booking.status == .waitlisted, let position = booking.waitlistPosition {
             return "You're #\(position) in line · \(booking.peopleText)"
+        }
+        if booking.status == .cancelled, let refund = booking.refundAmount, refund > 0 {
+            return "\(booking.peopleText) · Refunded \(refund.bhdText)"
         }
         return "\(booking.peopleText) · Ref \(booking.reference) · \(booking.paymentMethod.label)"
     }
@@ -131,15 +144,24 @@ struct BookingCard: View {
         }
     }
 
-    // will sort out viewing, rescheduling, leaving the waitlist and rate are in sprint 3
+    // reschedule, leave waitlist, rate and add to log come later in sprint 3
     @ViewBuilder
     private var actions: some View {
         switch tab {
         case .upcoming:
-            HStack(spacing: PHSpacing.xs) {
-                CardButton(title: "View") {}
-                CardButton(title: "Reschedule") {}
-                CardButton(title: "Cancel", isDestructive: true, action: onCancel)
+            VStack(alignment: .leading, spacing: PHSpacing.xs) {
+                HStack(spacing: PHSpacing.xs) {
+                    CardButton(title: "View", action: onView)
+                    CardButton(title: "Reschedule") {}
+                    CardButton(title: "Cancel", isDestructive: true, action: onCancel)
+                        .disabled(!canCancel)
+                        .opacity(canCancel ? 1 : 0.4)
+                }
+                if !canCancel {
+                    Text("Can't cancel in the last 48 hours before the start.")
+                        .font(.phCaption)
+                        .foregroundStyle(Color.phInk3)
+                }
             }
         case .waitlist:
             CardButton(title: "Leave waitlist") {}
@@ -149,7 +171,10 @@ struct BookingCard: View {
                 CardButton(title: "Add to log") {}
             }
         case .cancelled:
-            CardButton(title: "Book again", action: onBookAgain)
+            HStack(spacing: PHSpacing.xs) {
+                CardButton(title: "View", action: onView)
+                CardButton(title: "Book again", action: onBookAgain)
+            }
         }
     }
 }
