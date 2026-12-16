@@ -67,7 +67,7 @@ struct MyBookingsView: View {
             Text("\(booking.activityTitle) on \(booking.dateText). \(CancellationPolicy.cancelMessage(for: booking))")
         }
         .navigationDestination(item: $bookingToView) { booking in
-            Text("Receipt for \(booking.reference)") // replaced by the receipt screen in the next commit
+            BookingReceiptView(booking: booking)
         }
         .navigationDestination(item: $bookAgainId) { activityId in
             BookingFlowView(listingId: activityId)
