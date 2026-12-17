@@ -3,7 +3,9 @@ import SwiftUI
 struct BookingSummaryView: View {
     @Bindable var viewModel: BookingFlowViewModel
     @Environment(SessionStore.self) private var session
-    @State private var showConfirmed = false
+    @State private var askToConfirm = false
+    @State private var showCardPayment = false
+    @State private var showReceipt = false
 
     var body: some View {
         ScrollView {
@@ -43,7 +45,7 @@ struct BookingSummaryView: View {
                     .pickerStyle(.segmented)
                     Text(viewModel.paymentMethod == .payAtVenue
                          ? "Pay with cash or BenefitPay on the day."
-                         : "Demo only — no real payment is taken.")
+                         : "Enter your card on the next screen. Demo only, no real payment is taken.")
                         .font(.phFootnote)
                         .foregroundStyle(Color.phInk2)
                 }
@@ -54,7 +56,11 @@ struct BookingSummaryView: View {
                     Text(viewModel.totalText).font(.phTitle2).foregroundStyle(Color.phBrand)
                 }
 
-                MessageBanner(text: "Free cancellation up to 48 hours before the start time.", style: .info)
+                MessageBanner(text: CancellationPolicy.summaryText, style: .info)
+
+                if let notice = viewModel.cancellationNotice {
+                    MessageBanner(text: notice)
+                }
 
                 if let error = viewModel.errorMessage {
                     MessageBanner(text: error)
@@ -66,10 +72,12 @@ struct BookingSummaryView: View {
         .navigationTitle("Booking summary")
         .navigationBarTitleDisplayMode(.inline)
         .safeAreaInset(edge: .bottom) {
-            PHButton("Confirm booking", isLoading: viewModel.isBooking) {
-                Task {
-                    await viewModel.confirm(user: session.currentUser)
-                    if viewModel.confirmedBooking != nil { showConfirmed = true }
+            PHButton(viewModel.paymentMethod == .cardSimulated ? "Continue to payment" : "Confirm booking",
+                     isLoading: viewModel.isBooking) {
+                if viewModel.paymentMethod == .cardSimulated {
+                    showCardPayment = true
+                } else {
+                    askToConfirm = true
                 }
             }
             .disabled(viewModel.selectedSlot == nil)
@@ -77,9 +85,18 @@ struct BookingSummaryView: View {
             .padding(.top, PHSpacing.s)
             .background(.bar)
         }
-        .navigationDestination(isPresented: $showConfirmed) {
+        .confirmBookingAlert(isPresented: $askToConfirm, viewModel: viewModel) {
+            Task {
+                await viewModel.confirm(user: session.currentUser)
+                if viewModel.confirmedBooking != nil { showReceipt = true }
+            }
+        }
+        .navigationDestination(isPresented: $showCardPayment) {
+            CardPaymentView(viewModel: viewModel)
+        }
+        .navigationDestination(isPresented: $showReceipt) {
             if let booking = viewModel.confirmedBooking {
-                BookingConfirmedView(booking: booking)
+                BookingReceiptView(booking: booking, justBooked: true)
             }
         }
     }
