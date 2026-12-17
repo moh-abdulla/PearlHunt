@@ -391,6 +391,7 @@ struct WriteReviewView: View {
                     activityCard
 
                     ratingSelector
+                        .disabled(existingReview != nil)
 
                     reviewEditor
 

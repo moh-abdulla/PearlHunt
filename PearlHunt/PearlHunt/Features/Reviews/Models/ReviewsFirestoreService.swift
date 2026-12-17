@@ -162,7 +162,6 @@ final class ReviewsFirestoreService {
 
         var changes: [String: Any] = [
 
-            "rating": review.rating,
             "comment": review.comment,
             "editedAt": FieldValue.serverTimestamp()
         ]

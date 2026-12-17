@@ -422,6 +422,8 @@ final class ReviewsStore {
 
               status(of: .review(id)) == .visible,
 
+              rating == reviews[i].rating,
+
               (0.5...5.0).contains(rating),
 
               (rating * 2).rounded() == rating * 2,
@@ -440,11 +442,9 @@ final class ReviewsStore {
             return false
         }
 
-        if reviews[i].rating != rating
-            || reviews[i].comment != text
+        if reviews[i].comment != text
             || reviews[i].photoData != photoData {
 
-            reviews[i].rating = rating
             reviews[i].comment = text
             reviews[i].photoData = photoData
             reviews[i].editedAt = .now
