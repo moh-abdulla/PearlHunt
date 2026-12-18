@@ -13,7 +13,7 @@ final class BookingFlowViewModel {
     var people = 1
     var paymentMethod: PaymentMethod = .payAtVenue
 
-    // these are just demo card details. only the last 4 digits are saved
+    // demo card details. only the last 4 digits are saved
     var cardName = ""
     var cardNumber = ""
     var cardExpiry = ""
@@ -27,6 +27,8 @@ final class BookingFlowViewModel {
     private(set) var isBooking = false
     var errorMessage: String?
     private(set) var confirmedBooking: Booking?
+    private(set) var waitlistedBooking: Booking?
+    private(set) var waitlistPosition = 1
 
     private let service = BookingService()
 
@@ -41,7 +43,7 @@ final class BookingFlowViewModel {
             activity = try await service.fetchActivity(id: activityId)
             slots = try await service.fetchUpcomingSlots(activityId: activityId)
             if selectedDay == nil { selectedDay = days.first }
-            // the picked slot may have changed (it filled up for example), so refresh it
+            // the picked slot may have changed (as an example, maybe it filled up), so refresh it
             if let current = selectedSlot {
                 selectedSlot = slots.first { $0.id == current.id }
             }
@@ -61,8 +63,14 @@ final class BookingFlowViewModel {
         return slots.filter { Calendar.current.isDate($0.startDate, inSameDayAs: selectedDay) }
     }
 
+    // a full time can't be booked, but you can join its waitlist
+    var isWaitlist: Bool {
+        selectedSlot?.isFull == true
+    }
+
     var maxPeople: Int {
-        max(1, min(selectedSlot?.spotsLeft ?? 1, 8))
+        if isWaitlist { return 8 }
+        return max(1, min(selectedSlot?.spotsLeft ?? 1, 8))
     }
 
     var totalPrice: Double {
@@ -82,10 +90,12 @@ final class BookingFlowViewModel {
 
     func select(_ slot: TimeSlot) {
         selectedSlot = slot
-        people = min(people, max(1, slot.spotsLeft))
+        if !slot.isFull {
+            people = min(people, max(1, slot.spotsLeft))
+        }
     }
 
-    // before confirming
+    //before confirming
     // warns before booking if the activity is too close to cancel later
     var cancellationNotice: String? {
         guard let start = selectedSlot?.startDate else { return nil }
@@ -105,15 +115,28 @@ final class BookingFlowViewModel {
 
     var confirmMessage: String {
         guard let activity, let slot = selectedSlot else { return "" }
-        let day = slot.startDate.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
-        let time = slot.startDate.formatted(date: .omitted, time: .shortened)
-        let who = people == 1 ? "1 person" : "\(people) people"
-        let what = "\(activity.title) on \(day) at \(time), \(who)."
-
+        let what = summaryLine(activity: activity, slot: slot)
         if paymentMethod == .cardSimulated {
             return "\(what)\n\nYour card ending \(cardNumber.filter(\.isNumber).suffix(4)) will be charged \(totalText). This is a demo, so no real money is taken."
         }
         return "\(what)\n\nYou'll pay \(totalText) at the venue."
+    }
+
+    // where you'll be in line if you join now
+    var nextWaitlistPosition: Int {
+        (selectedSlot?.waitlistCount ?? 0) + 1
+    }
+
+    var waitlistMessage: String {
+        guard let activity, let slot = selectedSlot else { return "" }
+        return "\(summaryLine(activity: activity, slot: slot))\n\nYou'll be #\(nextWaitlistPosition) in line. Nothing is charged now."
+    }
+
+    private func summaryLine(activity: BookableActivity, slot: TimeSlot) -> String {
+        let day = slot.startDate.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
+        let time = slot.startDate.formatted(date: .omitted, time: .shortened)
+        let who = people == 1 ? "1 person" : "\(people) people"
+        return "\(activity.title) on \(day) at \(time), \(who)."
     }
 
     //card form
@@ -174,12 +197,77 @@ final class BookingFlowViewModel {
         isBooking = true
         defer { isBooking = false }
 
+        if let problem = await problem(with: slot, userId: userId) {
+            errorMessage = problem.errorDescription
+            return
+        }
+
         // pretend to process the card payment
         if isCard {
             try? await Task.sleep(for: .seconds(1.5))
         }
 
-        let booking = Booking(
+        var booking = makeBooking(user: user, userId: userId, activity: activity,
+                                  slot: slot, slotId: slotId, status: .confirmed)
+        booking.paymentMethod = paymentMethod
+        booking.paymentStatus = isCard ? .paid : .dueAtVenue
+        booking.cardLast4 = isCard ? String(cardNumber.filter(\.isNumber).suffix(4)) : nil
+        booking.paidAt = isCard ? .now : nil
+        booking.confirmedAt = .now
+
+        do {
+            confirmedBooking = try await service.createBooking(booking)
+        } catch {
+            errorMessage = error.localizedDescription
+            await load()
+        }
+    }
+
+    func joinWaitlist(user: AppUser?) async {
+        errorMessage = nil
+        guard let user, let userId = user.id else {
+            errorMessage = BookingError.notSignedIn.errorDescription
+            return
+        }
+        guard let activity, let slot = selectedSlot, let slotId = slot.id else { return }
+
+        isBooking = true
+        defer { isBooking = false }
+
+        if let problem = await problem(with: slot, userId: userId) {
+            errorMessage = problem.errorDescription
+            return
+        }
+
+        var entry = makeBooking(user: user, userId: userId, activity: activity,
+                                slot: slot, slotId: slotId, status: .waitlisted)
+        entry.paymentStatus = .notCharged
+
+        do {
+            let saved = try await service.joinWaitlist(entry)
+            waitlistPosition = (try? await service.waitlistPosition(of: saved)) ?? nextWaitlistPosition
+            waitlistedBooking = saved
+        } catch {
+            errorMessage = error.localizedDescription
+            await load()
+        }
+    }
+
+    // you can't book or wait for the same time twice, or book two things at the same time
+    private func problem(with slot: TimeSlot, userId: String) async -> BookingError? {
+        let mine = (try? await service.fetchBookings(userId: userId)) ?? []
+        if mine.contains(where: { $0.slotId == slot.id && ($0.status == .confirmed || $0.status == .waitlisted) }) {
+            return .alreadyOnThisTime
+        }
+        if let clash = mine.first(where: { $0.status == .confirmed && $0.overlaps(start: slot.startDate, end: slot.endDate) }) {
+            return .clash(clash.activityTitle)
+        }
+        return nil
+    }
+
+    private func makeBooking(user: AppUser, userId: String, activity: BookableActivity,
+                             slot: TimeSlot, slotId: String, status: BookingStatus) -> Booking {
+        Booking(
             id: nil,
             reference: Booking.makeReference(),
             activityId: activityId,
@@ -194,22 +282,10 @@ final class BookingFlowViewModel {
             endDate: slot.endDate,
             people: people,
             totalPrice: totalPrice,
-            status: .confirmed,
-            paymentMethod: paymentMethod,
+            status: status,
+            paymentMethod: .payAtVenue,
             waitlistPosition: nil,
-            createdAt: .now,
-            paymentStatus: isCard ? .paid : .dueAtVenue,
-            cardLast4: isCard ? String(cardNumber.filter(\.isNumber).suffix(4)) : nil,
-            paidAt: isCard ? .now : nil,
-            refundAmount: nil,
-            cancelledAt: nil
+            createdAt: .now
         )
-
-        do {
-            confirmedBooking = try await service.createBooking(booking)
-        } catch {
-            errorMessage = error.localizedDescription
-            await load()
-        }
     }
 }

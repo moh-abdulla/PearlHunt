@@ -4,14 +4,20 @@ struct BookingSummaryView: View {
     @Bindable var viewModel: BookingFlowViewModel
     @Environment(SessionStore.self) private var session
     @State private var askToConfirm = false
+    @State private var askToJoinWaitlist = false
     @State private var showCardPayment = false
     @State private var showReceipt = false
+    @State private var showWaitlisted = false
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: PHSpacing.l) {
                 if let activity = viewModel.activity {
                     ActivitySummaryCard(activity: activity)
+                }
+
+                if viewModel.isWaitlist {
+                    MessageBanner(text: "This time is full. Join the waitlist, and if a spot opens your booking is confirmed automatically and you pay at the venue. Nothing is charged now.", style: .info)
                 }
 
                 if let slot = viewModel.selectedSlot {
@@ -29,36 +35,42 @@ struct BookingSummaryView: View {
                 Stepper(value: $viewModel.people, in: 1...viewModel.maxPeople) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("People").font(.phHeadline).foregroundStyle(Color.phInk)
-                        Text("\(viewModel.selectedSlot?.spotsLeft ?? 0) spots left in this time")
+                        Text(viewModel.isWaitlist
+                             ? "\(viewModel.selectedSlot?.waitlistCount ?? 0) already waiting"
+                             : "\(viewModel.selectedSlot?.spotsLeft ?? 0) spots left in this time")
                             .font(.phFootnote)
                             .foregroundStyle(Color.phInk2)
                     }
                 }
                 .phCard()
 
-                VStack(alignment: .leading, spacing: PHSpacing.s) {
-                    Text("Payment").phOverline()
-                    Picker("Payment", selection: $viewModel.paymentMethod) {
-                        Text(PaymentMethod.payAtVenue.label).tag(PaymentMethod.payAtVenue)
-                        Text(PaymentMethod.cardSimulated.label).tag(PaymentMethod.cardSimulated)
+                if !viewModel.isWaitlist {
+                    VStack(alignment: .leading, spacing: PHSpacing.s) {
+                        Text("Payment").phOverline()
+                        Picker("Payment", selection: $viewModel.paymentMethod) {
+                            Text(PaymentMethod.payAtVenue.label).tag(PaymentMethod.payAtVenue)
+                            Text(PaymentMethod.cardSimulated.label).tag(PaymentMethod.cardSimulated)
+                        }
+                        .pickerStyle(.segmented)
+                        Text(viewModel.paymentMethod == .payAtVenue
+                             ? "Pay with cash or BenefitPay on the day."
+                             : "Enter your card on the next screen. Demo only, no real payment is taken.")
+                            .font(.phFootnote)
+                            .foregroundStyle(Color.phInk2)
                     }
-                    .pickerStyle(.segmented)
-                    Text(viewModel.paymentMethod == .payAtVenue
-                         ? "Pay with cash or BenefitPay on the day."
-                         : "Enter your card on the next screen. Demo only, no real payment is taken.")
-                        .font(.phFootnote)
-                        .foregroundStyle(Color.phInk2)
                 }
 
                 HStack {
-                    Text("Total").font(.phHeadline).foregroundStyle(Color.phInk)
+                    Text(viewModel.isWaitlist ? "Total if confirmed" : "Total")
+                        .font(.phHeadline)
+                        .foregroundStyle(Color.phInk)
                     Spacer()
                     Text(viewModel.totalText).font(.phTitle2).foregroundStyle(Color.phBrand)
                 }
 
                 MessageBanner(text: CancellationPolicy.summaryText, style: .info)
 
-                if let notice = viewModel.cancellationNotice {
+                if !viewModel.isWaitlist, let notice = viewModel.cancellationNotice {
                     MessageBanner(text: notice)
                 }
 
@@ -69,12 +81,13 @@ struct BookingSummaryView: View {
             .padding(PHSpacing.l)
         }
         .phScreenBackground()
-        .navigationTitle("Booking summary")
+        .navigationTitle(viewModel.isWaitlist ? "Join the waitlist" : "Booking summary")
         .navigationBarTitleDisplayMode(.inline)
         .safeAreaInset(edge: .bottom) {
-            PHButton(viewModel.paymentMethod == .cardSimulated ? "Continue to payment" : "Confirm booking",
-                     isLoading: viewModel.isBooking) {
-                if viewModel.paymentMethod == .cardSimulated {
+            PHButton(buttonTitle, isLoading: viewModel.isBooking) {
+                if viewModel.isWaitlist {
+                    askToJoinWaitlist = true
+                } else if viewModel.paymentMethod == .cardSimulated {
                     showCardPayment = true
                 } else {
                     askToConfirm = true
@@ -91,6 +104,17 @@ struct BookingSummaryView: View {
                 if viewModel.confirmedBooking != nil { showReceipt = true }
             }
         }
+        .alert("Join the waitlist?", isPresented: $askToJoinWaitlist) {
+            Button("Go back", role: .cancel) {}
+            Button("Join waitlist") {
+                Task {
+                    await viewModel.joinWaitlist(user: session.currentUser)
+                    if viewModel.waitlistedBooking != nil { showWaitlisted = true }
+                }
+            }
+        } message: {
+            Text(viewModel.waitlistMessage)
+        }
         .navigationDestination(isPresented: $showCardPayment) {
             CardPaymentView(viewModel: viewModel)
         }
@@ -99,6 +123,16 @@ struct BookingSummaryView: View {
                 BookingReceiptView(booking: booking, justBooked: true)
             }
         }
+        .navigationDestination(isPresented: $showWaitlisted) {
+            if let booking = viewModel.waitlistedBooking {
+                WaitlistJoinedView(booking: booking, position: viewModel.waitlistPosition)
+            }
+        }
+    }
+
+    private var buttonTitle: String {
+        if viewModel.isWaitlist { return "Join waitlist" }
+        return viewModel.paymentMethod == .cardSimulated ? "Continue to payment" : "Confirm booking"
     }
 }
 

@@ -1,6 +1,7 @@
 import SwiftUI
 
-// first step of the booking process: first, pick a day and a time. opened from Book now on the activity page (F1)
+// first step of the booking process: pick a day and a time. opened from Book now on the activity page (F1).
+// full times can be picked too, to join their waitlist
 struct BookingFlowView: View {
     @State private var viewModel: BookingFlowViewModel
     @State private var showSummary = false
@@ -59,7 +60,7 @@ struct BookingFlowView: View {
         .navigationTitle("Choose a time")
         .navigationBarTitleDisplayMode(.inline)
         .safeAreaInset(edge: .bottom) {
-            PHButton("Continue") { showSummary = true }
+            PHButton(viewModel.isWaitlist ? "Continue to waitlist" : "Continue") { showSummary = true }
                 .disabled(viewModel.selectedSlot == nil)
                 .padding(.horizontal, PHSpacing.l)
                 .padding(.top, PHSpacing.s)
@@ -106,11 +107,11 @@ private struct SlotRow: View {
             HStack {
                 Text(slot.timeText)
                     .font(.phHeadline)
-                    .foregroundStyle(slot.isFull ? Color.phInk3 : Color.phInk)
+                    .foregroundStyle(Color.phInk)
                 Spacer()
-                Text(slot.isFull ? "Full · waitlist coming soon" : slot.availabilityText)
+                Text(slot.isFull ? "Full · join the waitlist" : slot.availabilityText)
                     .font(.phFootnote)
-                    .foregroundStyle(slot.isFull ? Color.phInk3 : (slot.spotsLeft <= 2 ? Color.phWarning : Color.phSuccess))
+                    .foregroundStyle(slot.isFull || slot.spotsLeft <= 2 ? Color.phWarning : Color.phSuccess)
                 if isSelected {
                     Image(systemName: "checkmark.circle.fill")
                         .foregroundStyle(Color.phBrand)
@@ -125,6 +126,5 @@ private struct SlotRow: View {
             )
         }
         .buttonStyle(.plain)
-        .disabled(slot.isFull)
     }
 }
