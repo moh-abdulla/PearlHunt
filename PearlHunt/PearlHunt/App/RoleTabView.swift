@@ -17,26 +17,78 @@ struct RoleTabView: View {
 }
 
 struct ExplorerTabs: View {
+    /// Shared by Discover and Map (F1), so both tabs show the same activities and saved hearts.
+    @State private var discoveryStore = DiscoveryStore()
+    @State private var explorerLocation = ExplorerLocation()
+    /// Bookings and waitlist entries (F15), shared by My Bookings and the spot offer screen.
+    @State private var waitlistStore = WaitlistStore()
+    @State private var notifier = WaitlistNotifier.shared
+    @Environment(SessionStore.self) private var session
+
     var body: some View {
         TabView {
             Tab("Discover", systemImage: "safari") { DiscoveryHomeView() }
-            Tab("Map", systemImage: "map") { TabPlaceholder(title: "Map", systemImage: "map") }
+            Tab("Map", systemImage: "map") { ExplorerMapView() }
             Tab("Feed", systemImage: "person.2") { SocialHomeView() }
             Tab("Profile", systemImage: "person.crop.circle") { ProfileHomeView() }   // includes Hobby Log
         }
         .tint(.phBrand)
+        // Tapping a "Spot available" notification opens the Confirm within 15 minutes screen.
+        .fullScreenCover(item: offerBinding) { offer in
+            SpotOfferView(entryId: offer.id)
+        }
+        .task { await waitlistStore.start(for: session.currentUser) }
+        .environment(discoveryStore)
+        .environment(explorerLocation)
+        .environment(waitlistStore)
+        // Keep distances on every Explorer screen measured from the latest location or area.
+        .onChange(of: explorerLocation.revision, initial: true) {
+            discoveryStore.origin = explorerLocation.origin
+        }
+    }
+
+    private struct OpenedOffer: Identifiable {
+        let id: String
+    }
+
+    private var offerBinding: Binding<OpenedOffer?> {
+        Binding(get: { notifier.openedEntryId.map(OpenedOffer.init) },
+                set: { notifier.openedEntryId = $0?.id })
     }
 }
 
 struct ProviderTabs: View {
+    /// Shared by Dashboard and Calendar (F2), so both tabs show the same listings and slots.
+    @State private var providerStore = ProviderStore()
+    /// Provider side of Reviews (F7): pick one of my activities, read its reviews and reply.
+    @State private var reviewsViewModel = ReviewsViewModel()
+    @Environment(ReviewsStore.self) private var reviewsStore
+    @Environment(SessionStore.self) private var session
+
     var body: some View {
         TabView {
             Tab("Dashboard", systemImage: "square.grid.2x2") { ProviderListingsHomeView() }
-            Tab("Calendar", systemImage: "calendar") { TabPlaceholder(title: "Calendar", systemImage: "calendar") }
-            Tab("Reviews", systemImage: "star.bubble") { ReviewsHomeView() }
+            Tab("Calendar", systemImage: "calendar") { EventCalendarView() }
+            Tab("Reviews", systemImage: "star.bubble") { ReviewsHomeView(viewModel: reviewsViewModel) }
             Tab("Account", systemImage: "person.crop.circle") { ProfileHomeView() }
         }
         .tint(.phBrand)
+        .environment(providerStore)
+        .task(id: session.stateKey) {
+            reviewsViewModel.configure(store: reviewsStore, actor: ReviewActor(user: session.currentUser))
+        }
+        // The Reviews tab lists the provider's real activities from F2, kept in step with any edits.
+        .task(id: reviewListingsKey) {
+            reviewsStore.replaceListings(reviewListings)
+        }
+    }
+
+    private var reviewListings: [ReviewListing] {
+        providerStore.listings.compactMap { ReviewListing(listing: $0) }
+    }
+
+    private var reviewListingsKey: String {
+        reviewListings.map { "\($0.id)|\($0.title)" }.joined(separator: ",")
     }
 }
 
@@ -57,7 +109,7 @@ struct AdminTabs: View {
         TabView {
             Tab("Home", systemImage: "chart.bar") { AdminHomeView() }
             Tab("Listings", systemImage: "list.bullet.rectangle") { TabPlaceholder(title: "Listings", systemImage: "list.bullet.rectangle") }
-            Tab("Reports", systemImage: "flag") { TabPlaceholder(title: "Reports", systemImage: "flag") }
+            Tab("Reports", systemImage: "flag") { ReviewReportsAdminView() }   // F7 reported reviews and replies
             Tab("Users", systemImage: "person.3") { TabPlaceholder(title: "Users", systemImage: "person.3") }
             Tab("Log", systemImage: "clock.arrow.circlepath") { TabPlaceholder(title: "Log", systemImage: "clock.arrow.circlepath") }
         }

@@ -16,11 +16,11 @@ struct BookingSummaryView: View {
 
                 if let slot = viewModel.selectedSlot {
                     VStack(spacing: 0) {
-                        SummaryRow(label: "Date", value: slot.startDate.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)))
+                        BookingSummaryRow(label: "Date", value: slot.startDate.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)))
                         Divider().overlay(Color.phLine)
-                        SummaryRow(label: "Time", value: slot.timeText)
+                        BookingSummaryRow(label: "Time", value: slot.timeText)
                         Divider().overlay(Color.phLine)
-                        SummaryRow(label: "Location", value: viewModel.activity?.locationName ?? "")
+                        BookingSummaryRow(label: "Location", value: viewModel.activity?.locationName ?? "")
                     }
                     .background(Color.phSurface, in: RoundedRectangle(cornerRadius: PHRadius.l, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: PHRadius.l, style: .continuous).strokeBorder(Color.phLine))
@@ -102,7 +102,7 @@ struct BookingSummaryView: View {
     }
 }
 
-private struct SummaryRow: View {
+private struct BookingSummaryRow: View {
     let label: String
     let value: String
 

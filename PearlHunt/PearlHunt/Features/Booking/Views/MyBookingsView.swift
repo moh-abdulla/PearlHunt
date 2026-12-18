@@ -34,7 +34,7 @@ struct MyBookingsView: View {
                             .padding(.top, PHSpacing.xxl)
                     } else {
                         ForEach(viewModel.visibleBookings) { booking in
-                            BookingCard(booking: booking,
+                            MyBookingCard(booking: booking,
                                         tab: viewModel.selectedTab,
                                         onView: { bookingToView = booking },
                                         onCancel: { bookingToCancel = booking },
@@ -87,7 +87,7 @@ struct MyBookingsView: View {
     }
 }
 
-struct BookingCard: View {
+struct MyBookingCard: View {
     let booking: Booking
     let tab: BookingTab
     var onView: () -> Void = {}

@@ -1,0 +1,141 @@
+// F7 · Reviews, Ratings & Reporting — Firestore Security Rules
+//
+// Paste these blocks INSIDE the existing `match /databases/{database}/documents { ... }`
+// in Firebase console → Firestore → Rules, next to the rules for the other collections.
+// Test them in the Rules Playground before publishing.
+//
+// Paths (see ReviewsFirestoreService.swift):
+//   reviews/{listingID}/entries/{authorID}
+//   reviewReports/{listingID}/entries/{review-<id>-<uid> | reply-<id>-<uid>}
+
+function signedIn() {
+  return request.auth != null;
+}
+
+function role() {
+  return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
+}
+
+function isAdmin() {
+  return signedIn() && role() == 'admin';
+}
+
+function changed() {
+  return request.resource.data.diff(resource.data).affectedKeys();
+}
+
+match /reviews/{listingID}/entries/{authorID} {
+
+  // +1 when the reporter's report becomes active, −1 when they cancel it.
+  function reportMatches(targetKey, before, after) {
+    let report = getAfter(/databases/$(database)/documents/reviewReports/$(listingID)/entries/$(targetKey + '-' + request.auth.uid));
+    return report != null
+      && report.data.reporterID == request.auth.uid
+      && ((after == before + 1 && before < 3 && report.data.state == 'active')
+          || (after == before - 1 && before > 0 && report.data.state == 'cancelled'));
+  }
+
+  // Anyone signed in can read reviews (hidden ones are filtered in the app — see note at the end).
+  allow read: if signedIn();
+
+  // Explorers / providers write one review per activity, never for their own activity.
+  allow create: if signedIn()
+    && authorID == request.auth.uid
+    && role() in ['explorer', 'provider']
+    && request.resource.data.authorID == request.auth.uid
+    && request.resource.data.listingID == listingID
+    && get(/databases/$(database)/documents/listings/$(listingID)).data.providerId != request.auth.uid
+    && request.resource.data.rating is number
+    && request.resource.data.rating >= 0.5 && request.resource.data.rating <= 5
+    && request.resource.data.comment is string
+    && request.resource.data.comment.size() > 0 && request.resource.data.comment.size() <= 500
+    && request.resource.data.activeReviewReportCount == 0
+    && request.resource.data.activeReplyReportCount == 0
+    && request.resource.data.commentRemoved == false
+    && request.resource.data.ratingRemoved == false
+    && request.resource.data.isDeleted == false
+    && !('reply' in request.resource.data)
+    // A review that was deleted may be written again; a live one may not.
+    && (resource == null || resource.data.isDeleted == true);
+
+  allow update: if signedIn() && (
+
+    // The author edits or deletes their own visible review.
+    (authorID == request.auth.uid
+      && resource.data.isDeleted == false
+      && resource.data.commentRemoved == false
+      && resource.data.ratingRemoved == false
+      && resource.data.activeReviewReportCount < 3
+      && changed().hasOnly(['rating', 'comment', 'editedAt', 'photoURL', 'isDeleted'])
+      && request.resource.data.rating >= 0.5 && request.resource.data.rating <= 5
+      && request.resource.data.comment.size() > 0 && request.resource.data.comment.size() <= 500)
+
+    // The provider who owns the activity posts, edits or deletes their reply.
+    || (get(/databases/$(database)/documents/listings/$(listingID)).data.providerId == request.auth.uid
+      && role() == 'provider'
+      && resource.data.isDeleted == false
+      && changed().hasOnly(['reply', 'activeReplyReportCount'])
+      && (!('reply' in request.resource.data)
+          || (request.resource.data.reply.authorID == request.auth.uid
+              && request.resource.data.reply.isRemoved == false))
+      && (!('activeReplyReportCount' in changed()) || request.resource.data.activeReplyReportCount == 0))
+
+    // Reporting: the counter moves by exactly 1, together with the reporter's own report document
+    // (ReviewsFirestoreService.updateReport writes both in one transaction).
+    || (changed().hasOnly(['activeReviewReportCount'])
+      && authorID != request.auth.uid
+      && reportMatches('review-' + resource.data.id, resource.data.activeReviewReportCount,
+                       request.resource.data.activeReviewReportCount))
+    || ('reply' in resource.data
+      && changed().hasOnly(['activeReplyReportCount'])
+      && resource.data.reply.authorID != request.auth.uid
+      && reportMatches('reply-' + resource.data.reply.id, resource.data.activeReplyReportCount,
+                       request.resource.data.activeReplyReportCount))
+
+    // Admin decisions (ReviewsFirestoreService.moderate).
+    || (isAdmin()
+      && changed().hasOnly(['commentRemoved', 'ratingRemoved', 'reply',
+                            'activeReviewReportCount', 'activeReplyReportCount',
+                            'moderatedBy', 'moderatedAt'])
+      && request.resource.data.moderatedBy == request.auth.uid)
+  );
+
+  allow delete: if false;   // reviews are soft-deleted with isDeleted
+}
+
+match /reviewReports/{listingID}/entries/{reportID} {
+
+  // Reporters see their own reports (to show "Reported" / Cancel report); admins see all.
+  allow read: if signedIn() && (resource.data.reporterID == request.auth.uid || isAdmin());
+
+  // New report, or re-reporting after cancelling. One document per content + reporter.
+  allow create, update: if signedIn()
+    && role() in ['explorer', 'provider']
+    && reportID.matches('(review|reply)-.*-' + request.auth.uid)
+    && request.resource.data.reporterID == request.auth.uid
+    && request.resource.data.state == 'active'
+    && (resource == null || resource.data.state == 'cancelled');
+
+  // Cancelling my active report.
+  allow update: if signedIn()
+    && resource.data.reporterID == request.auth.uid
+    && resource.data.state == 'active'
+    && changed().hasOnly(['state'])
+    && request.resource.data.state == 'cancelled';
+
+  // Admin closes active reports: dismissed (restore) or upheld (removed).
+  allow update: if isAdmin()
+    && resource.data.state == 'active'
+    && changed().hasOnly(['state', 'decidedBy', 'decidedAt'])
+    && request.resource.data.state in ['dismissed', 'upheld']
+    && request.resource.data.decidedBy == request.auth.uid;
+
+  allow delete: if false;
+}
+
+// Known limits (need a Cloud Function / server, not possible in rules alone):
+// • Attendance: rules can't search bookings, so "must have attended" is enforced in the app
+//   (ActivityReviewsView checks for an attended booking). A function could verify it on create.
+// • Hidden content: a hidden review (3+ reports) is still readable straight from Firestore,
+//   because its rating must keep counting in the average. A function could copy the
+//   comment/photo into an admin-only document while it's hidden.
