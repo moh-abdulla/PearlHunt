@@ -21,7 +21,7 @@ enum BookingTab: String, CaseIterable, Identifiable {
     var emptyMessage: String {
         switch self {
         case .upcoming: "Activities you book will show up here."
-        case .waitlist: "Join a waitlist when a time slot is full and we'll let you know if a spot opens."
+        case .waitlist: "Join a waitlist when a time slot is full and you'll get the spot automatically if one opens."
         case .past: "Once you attend an activity, you can rate it and add it to your hobby log."
         case .cancelled: "Bookings you or a provider cancel will show up here."
         }
@@ -55,14 +55,19 @@ final class MyBookingsViewModel {
         isLoading = true
         defer { isLoading = false }
         do {
-            bookings = try await service.fetchBookings(userId: userId)
+            var loaded = try await service.fetchBookings(userId: userId)
+            // work out each waitlist place from who joined before you
+            for index in loaded.indices where loaded[index].status == .waitlisted {
+                loaded[index].waitlistPosition = try? await service.waitlistPosition(of: loaded[index])
+            }
+            bookings = loaded
             errorMessage = nil
         } catch {
             errorMessage = error.localizedDescription
         }
     }
 
-    // it will check the cancellation policy first, then cancel and save the refund
+    // checks the cancellation policy first, then cancels and saves the refund
     func cancel(_ booking: Booking) async {
         guard CancellationPolicy.canCancel(booking) else {
             errorMessage = "This booking starts in less than 48 hours, so it can't be cancelled."
@@ -82,6 +87,30 @@ final class MyBookingsViewModel {
             }
         } catch {
             errorMessage = "Couldn't cancel the booking. \(error.localizedDescription)"
+        }
+    }
+
+    func leaveWaitlist(_ booking: Booking) async {
+        do {
+            try await service.leaveWaitlist(booking)
+            bookings.removeAll { $0.id == booking.id }
+        } catch {
+            errorMessage = "Couldn't leave the waitlist. \(error.localizedDescription)"
+        }
+    }
+
+    // swaps in the booking after it's been moved to a new time
+    func replace(_ booking: Booking) {
+        if let index = bookings.firstIndex(where: { $0.id == booking.id }) {
+            bookings[index] = booking
+        }
+    }
+
+    // bookings that came off the waitlist in the last day, for the "good news" banner
+    var recentlyPromoted: [Booking] {
+        let dayAgo = Date.now.addingTimeInterval(-24 * 60 * 60)
+        return bookings.filter {
+            $0.promotedFromWaitlist == true && $0.status == .confirmed && ($0.confirmedAt ?? .distantPast) > dayAgo
         }
     }
 

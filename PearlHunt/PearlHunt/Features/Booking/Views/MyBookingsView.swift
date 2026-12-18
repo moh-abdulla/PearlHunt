@@ -4,7 +4,9 @@ struct MyBookingsView: View {
     @Environment(SessionStore.self) private var session
     @State private var viewModel = MyBookingsViewModel()
     @State private var bookingToCancel: Booking?
+    @State private var bookingToLeave: Booking?
     @State private var bookingToView: Booking?
+    @State private var bookingToReschedule: Booking?
     @State private var bookAgainId: String?
 
     var body: some View {
@@ -24,6 +26,12 @@ struct MyBookingsView: View {
                         MessageBanner(text: error)
                     }
 
+                    if viewModel.selectedTab == .upcoming {
+                        ForEach(viewModel.recentlyPromoted) { booking in
+                            MessageBanner(text: "Good news! A spot opened for \(booking.activityTitle) on \(booking.dateText), so you're off the waitlist and booked. You pay at the venue.", style: .success)
+                        }
+                    }
+
                     if viewModel.isLoading && viewModel.bookings.isEmpty {
                         ProgressView()
                             .padding(.top, PHSpacing.xxl)
@@ -35,14 +43,19 @@ struct MyBookingsView: View {
                     } else {
                         ForEach(viewModel.visibleBookings) { booking in
                             MyBookingCard(booking: booking,
-                                        tab: viewModel.selectedTab,
-                                        onView: { bookingToView = booking },
-                                        onCancel: { bookingToCancel = booking },
-                                        onBookAgain: { bookAgainId = booking.activityId })
+                                          tab: viewModel.selectedTab,
+                                          onView: { bookingToView = booking },
+                                          onReschedule: { bookingToReschedule = booking },
+                                          onCancel: { bookingToCancel = booking },
+                                          onLeaveWaitlist: { bookingToLeave = booking },
+                                          onBookAgain: { bookAgainId = booking.activityId })
                         }
 
                         if viewModel.selectedTab == .upcoming {
                             MessageBanner(text: CancellationPolicy.summaryText, style: .info)
+                        }
+                        if viewModel.selectedTab == .waitlist {
+                            MessageBanner(text: "If someone cancels, the first person in line whose group fits gets the spot. Your booking is then confirmed automatically and you pay at the venue.", style: .info)
                         }
                     }
                 }
@@ -66,8 +79,25 @@ struct MyBookingsView: View {
         } message: { booking in
             Text("\(booking.activityTitle) on \(booking.dateText). \(CancellationPolicy.cancelMessage(for: booking))")
         }
+        .confirmationDialog("Leave the waitlist?",
+                            isPresented: Binding(get: { bookingToLeave != nil },
+                                                 set: { if !$0 { bookingToLeave = nil } }),
+                            titleVisibility: .visible,
+                            presenting: bookingToLeave) { booking in
+            Button("Leave waitlist", role: .destructive) {
+                Task { await viewModel.leaveWaitlist(booking) }
+            }
+            Button("Stay in line", role: .cancel) {}
+        } message: { booking in
+            Text("You'll lose your place (#\(booking.waitlistPosition ?? 1)) for \(booking.activityTitle) on \(booking.dateText).")
+        }
         .navigationDestination(item: $bookingToView) { booking in
             BookingReceiptView(booking: booking)
+        }
+        .navigationDestination(item: $bookingToReschedule) { booking in
+            RescheduleView(booking: booking) { moved in
+                viewModel.replace(moved)
+            }
         }
         .navigationDestination(item: $bookAgainId) { activityId in
             BookingFlowView(listingId: activityId)
@@ -91,7 +121,9 @@ struct MyBookingCard: View {
     let booking: Booking
     let tab: BookingTab
     var onView: () -> Void = {}
+    var onReschedule: () -> Void = {}
     var onCancel: () -> Void = {}
+    var onLeaveWaitlist: () -> Void = {}
     var onBookAgain: () -> Void = {}
 
     var body: some View {
@@ -125,12 +157,19 @@ struct MyBookingCard: View {
         CancellationPolicy.canCancel(booking)
     }
 
+    private var canReschedule: Bool {
+        CancellationPolicy.canReschedule(booking)
+    }
+
     private var detailText: String {
-        if booking.status == .waitlisted, let position = booking.waitlistPosition {
-            return "You're #\(position) in line · \(booking.peopleText)"
+        if booking.status == .waitlisted {
+            return "You're #\(booking.waitlistPosition ?? 1) in line · \(booking.peopleText)"
         }
         if booking.status == .cancelled, let refund = booking.refundAmount, refund > 0 {
             return "\(booking.peopleText) · Refunded \(refund.bhdText)"
+        }
+        if booking.promotedFromWaitlist == true {
+            return "\(booking.peopleText) · Ref \(booking.reference) · Off the waitlist"
         }
         return "\(booking.peopleText) · Ref \(booking.reference) · \(booking.paymentMethod.label)"
     }
@@ -144,7 +183,7 @@ struct MyBookingCard: View {
         }
     }
 
-    // reschedule, leave waitlist, rate and add to log come later in sprint 3
+    // rate and add to log come later
     @ViewBuilder
     private var actions: some View {
         switch tab {
@@ -152,19 +191,23 @@ struct MyBookingCard: View {
             VStack(alignment: .leading, spacing: PHSpacing.xs) {
                 HStack(spacing: PHSpacing.xs) {
                     CardButton(title: "View", action: onView)
-                    CardButton(title: "Reschedule") {}
+                    CardButton(title: "Reschedule", action: onReschedule)
+                        .disabled(!canReschedule)
+                        .opacity(canReschedule ? 1 : 0.4)
                     CardButton(title: "Cancel", isDestructive: true, action: onCancel)
                         .disabled(!canCancel)
                         .opacity(canCancel ? 1 : 0.4)
                 }
-                if !canCancel {
-                    Text("Can't cancel in the last 48 hours before the start.")
+                if !canReschedule {
+                    Text(canCancel
+                         ? "Too close to the start to reschedule. You can still cancel in your free hour."
+                         : "Too close to the start to cancel or reschedule.")
                         .font(.phCaption)
                         .foregroundStyle(Color.phInk3)
                 }
             }
         case .waitlist:
-            CardButton(title: "Leave waitlist") {}
+            CardButton(title: "Leave waitlist", isDestructive: true, action: onLeaveWaitlist)
         case .past:
             HStack(spacing: PHSpacing.xs) {
                 CardButton(title: "Rate", isPrimary: true) {}
