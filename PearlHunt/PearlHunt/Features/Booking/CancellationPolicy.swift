@@ -1,9 +1,10 @@
 import Foundation
 
-// PearlHunt's cancellation rules are as follows after the suggestion.
-// 1. within 1 hour of booking, you get a free, full refund (but only if the activity is at least 24 hours away)
-// 2. after that, until 48 hours before the start, you get a 50% refund
-// 3. in the last 48 hours, no cancelling and no refunds
+// pearlhunt's cancellation rules, in one place so every screen shows the same thing:
+// 1. within 1 hour of booking: free, full refund (only if the activity is at least 24 hours away)
+// 2. after that, until 48 hours before the start: 50% refund
+// 3. in the last 48 hours: no cancelling or rescheduling
+// the hour counts from when the booking was confirmed, so someone who comes off the waitlist gets it too
 enum CancellationPolicy {
     static let gracePeriod: TimeInterval = 60 * 60
     static let graceMinimumNotice: TimeInterval = 24 * 60 * 60
@@ -32,19 +33,25 @@ enum CancellationPolicy {
         booking.status == .confirmed && outcome(for: booking, at: now) != .notAllowed
     }
 
-    // the free cancellation ends 1 hour after booking, or 24 hours before the start if that comes sooner.
-    // is nil when there's no free window (booked less than 24 hours before the start)
+    // rescheduling has the same deadline: up to 48 hours before the start
+    static func canReschedule(_ booking: Booking, at now: Date = .now) -> Bool {
+        booking.status == .confirmed && now < cancelDeadline(for: booking)
+    }
+
+    // free cancellation ends 1 hour after confirming, or 24 hours before the start if that's sooner.
+    // nil when there's no free window at all
     static func graceEnd(for booking: Booking) -> Date? {
-        let end = min(booking.createdAt.addingTimeInterval(gracePeriod),
+        let confirmed = booking.confirmedTime
+        let end = min(confirmed.addingTimeInterval(gracePeriod),
                       booking.startDate.addingTimeInterval(-graceMinimumNotice))
-        return end > booking.createdAt ? end : nil
+        return end > confirmed ? end : nil
     }
 
     static func cancelDeadline(for booking: Booking) -> Date {
         booking.startDate.addingTimeInterval(-cutoff)
     }
 
-    // pay at venue = no refund because nothing is paid
+    // pay at venue never gets a refund because nothing was paid
     static func refundAmount(for booking: Booking, at now: Date = .now) -> Double {
         guard booking.paymentMethod == .cardSimulated else { return 0 }
         switch outcome(for: booking, at: now) {
@@ -59,7 +66,7 @@ enum CancellationPolicy {
         return outcome(for: booking, at: now) == .fullRefund ? .refunded : .partlyRefunded
     }
 
-    // this is shown in the cancel popup
+    // shown in the cancel popup
     static func cancelMessage(for booking: Booking, at now: Date = .now) -> String {
         guard booking.paymentMethod == .cardSimulated else {
             return "You chose pay at venue, so nothing has been charged."
@@ -72,20 +79,20 @@ enum CancellationPolicy {
         }
     }
 
-    // the exact deadlines for one booking which is shown on the receipt
+    // the exact deadlines for one booking, shown on the receipt
     static func lines(for booking: Booking) -> [String] {
         let deadline = cancelDeadline(for: booking)
         let grace = graceEnd(for: booking)
 
-        if grace == nil && deadline <= booking.createdAt {
-            return ["This booking can't be cancelled because it was made less than 24 hours before the start."]
+        if grace == nil && deadline <= booking.confirmedTime {
+            return ["This booking can't be cancelled because it was confirmed less than 24 hours before the start."]
         }
 
         var lines: [String] = []
         if let grace {
             lines.append("Free cancellation until \(format(grace)).")
         }
-        if deadline > (grace ?? booking.createdAt) {
+        if deadline > (grace ?? booking.confirmedTime) {
             lines.append(booking.paymentMethod == .cardSimulated
                          ? "50% refund if you cancel before \(format(deadline))."
                          : "You can cancel until \(format(deadline)).")
