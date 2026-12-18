@@ -14,8 +14,6 @@ enum DiscoveryRoute: Hashable {
     case search(DiscoverCategory?, opensFilters: Bool)
     case directions(String)
     case planOuting
-    case bookingDetails(String)
-    case reschedule(String)
 
     @ViewBuilder
     var destination: some View {
@@ -36,8 +34,8 @@ enum DiscoveryRoute: Hashable {
             // F7 (Reviews & Ratings): read, write and report reviews for this activity.
             ActivityReviewsView(listingId: id)
         case .booking(let id):
-            // Pick a time slot. Full slots offer the waitlist (F15); open slots continue to Booking (F4).
-            ChooseSlotView(listingId: id)
+            // F3 (Booking, Mohamed): pick a time, then book, pay, or join the waitlist if it's full.
+            BookingFlowView(listingId: id)
         case .search(let category, let opensFilters):
             SearchView(category: category, opensFilters: opensFilters)
         case .directions(let id):
@@ -48,12 +46,8 @@ enum DiscoveryRoute: Hashable {
             PlaceholderContent(systemImage: "bell")
                 .navigationTitle("Notifications")
         case .bookings:
-            // My bookings with the F15 Waitlist tab, Reschedule and Cancel; merges into Booking (F4).
-            BookingsAndWaitlistView()
-        case .bookingDetails(let id):
-            BookingDetailsView(bookingId: id)
-        case .reschedule(let id):
-            RescheduleView(bookingId: id)
+            // F3 (Booking, Mohamed) which has upcoming, waitlist, past and cancelled, with reschedule and cancel.
+            MyBookingsView()
         }
     }
 }
