@@ -5,6 +5,8 @@ struct HobbyLogHomeView: View {
     @Environment(SessionStore.self) private var session
     @State private var viewModel = HobbyLogViewModel()
     @State private var showNewEntry = false
+    @State private var entryToEdit: HobbyEntry?
+    @State private var entryToDelete: HobbyEntry?
 
     var body: some View {
         ScrollView {
@@ -47,11 +49,23 @@ struct HobbyLogHomeView: View {
                         showNewEntry = true
                     }
                 } else {
+                    Text("Press and hold an entry to edit or delete it.")
+                        .font(.phCaption)
+                        .foregroundStyle(Color.phInk3)
+
                     ForEach(viewModel.sections) { section in
                         VStack(alignment: .leading, spacing: PHSpacing.s) {
                             Text(section.title).phOverline()
                             ForEach(section.entries) { entry in
                                 EntryCard(entry: entry)
+                                    .contextMenu {
+                                        Button("Edit", systemImage: "pencil") {
+                                            entryToEdit = entry
+                                        }
+                                        Button("Delete", systemImage: "trash", role: .destructive) {
+                                            entryToDelete = entry
+                                        }
+                                    }
                             }
                         }
                     }
@@ -62,6 +76,14 @@ struct HobbyLogHomeView: View {
         }
         .refreshable { await viewModel.load(userId: session.currentUser?.id) }
         .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                NavigationLink {
+                    MyBookingsView()
+                } label: {
+                    Image(systemName: "ticket")
+                }
+                .accessibilityLabel("My bookings")
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     showNewEntry = true
@@ -75,6 +97,23 @@ struct HobbyLogHomeView: View {
             NewEntryView { entry in
                 viewModel.add(entry)
             }
+        }
+        .sheet(item: $entryToEdit) { entry in
+            NewEntryView(editing: entry) { updated in
+                viewModel.update(updated)
+            }
+        }
+        .confirmationDialog("Delete this entry?",
+                            isPresented: Binding(get: { entryToDelete != nil },
+                                                 set: { if !$0 { entryToDelete = nil } }),
+                            titleVisibility: .visible,
+                            presenting: entryToDelete) { entry in
+            Button("Delete entry", role: .destructive) {
+                Task { await viewModel.delete(entry) }
+            }
+            Button("Keep it", role: .cancel) {}
+        } message: { entry in
+            Text("\(entry.title) on \(entry.dateText) will be removed from your hobby log.")
         }
         .task { await viewModel.load(userId: session.currentUser?.id) }
     }

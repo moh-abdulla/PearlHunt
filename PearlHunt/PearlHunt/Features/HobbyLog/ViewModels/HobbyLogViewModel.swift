@@ -38,6 +38,26 @@ final class HobbyLogViewModel {
         entries.sort { $0.date > $1.date }
     }
 
+    // swaps in the entry after it's been edited
+    func update(_ entry: HobbyEntry) {
+        guard let index = entries.firstIndex(where: { $0.id == entry.id }) else { return }
+        entries[index] = entry
+        entries.sort { $0.date > $1.date }
+    }
+
+    func delete(_ entry: HobbyEntry) async {
+        do {
+            try await service.deleteEntry(entry)
+            entries.removeAll { $0.id == entry.id }
+            // if that was the last entry in the chosen category, go back to All
+            if let selectedCategory, !categories.contains(selectedCategory) {
+                self.selectedCategory = nil
+            }
+        } catch {
+            errorMessage = "Couldn't delete the entry. \(error.localizedDescription)"
+        }
+    }
+
     var categories: [String] {
         Array(Set(entries.map(\.category))).sorted()
     }
