@@ -8,6 +8,7 @@ struct MyBookingsView: View {
     @State private var bookingToView: Booking?
     @State private var bookingToReschedule: Booking?
     @State private var bookAgainId: String?
+    @State private var bookingToLog: Booking?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -48,7 +49,9 @@ struct MyBookingsView: View {
                                           onReschedule: { bookingToReschedule = booking },
                                           onCancel: { bookingToCancel = booking },
                                           onLeaveWaitlist: { bookingToLeave = booking },
-                                          onBookAgain: { bookAgainId = booking.activityId })
+                                          onBookAgain: { bookAgainId = booking.activityId },
+                                          isLogged: viewModel.loggedBookingIds.contains(booking.id ?? ""),
+                                          onAddToLog: { bookingToLog = booking })
                         }
 
                         if viewModel.selectedTab == .upcoming {
@@ -102,6 +105,12 @@ struct MyBookingsView: View {
         .navigationDestination(item: $bookAgainId) { activityId in
             BookingFlowView(listingId: activityId)
         }
+        // the Add to log button opens the hobby log's new entry screen (F4), filled in from the booking
+        .sheet(item: $bookingToLog) { booking in
+            NewEntryView(booking: booking) { _ in
+                viewModel.markLogged(booking)
+            }
+        }
     }
 }
 
@@ -113,6 +122,8 @@ struct MyBookingCard: View {
     var onCancel: () -> Void = {}
     var onLeaveWaitlist: () -> Void = {}
     var onBookAgain: () -> Void = {}
+    var isLogged = false
+    var onAddToLog: () -> Void = {}
 
     var body: some View {
         VStack(alignment: .leading, spacing: PHSpacing.s) {
@@ -171,7 +182,7 @@ struct MyBookingCard: View {
         }
     }
 
-    // rate and add to log come later
+    // rate opens the reviews screen (F7) once it is connected
     @ViewBuilder
     private var actions: some View {
         switch tab {
@@ -199,7 +210,9 @@ struct MyBookingCard: View {
         case .past:
             HStack(spacing: PHSpacing.xs) {
                 CardButton(title: "Rate", isPrimary: true) {}
-                CardButton(title: "Add to log") {}
+                CardButton(title: isLogged ? "In your log" : "Add to log", action: onAddToLog)
+                    .disabled(isLogged)
+                    .opacity(isLogged ? 0.5 : 1)
             }
         case .cancelled:
             HStack(spacing: PHSpacing.xs) {
