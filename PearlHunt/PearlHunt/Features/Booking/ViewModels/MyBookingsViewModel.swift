@@ -45,6 +45,9 @@ final class MyBookingsViewModel {
     private(set) var isLoading = false
     var errorMessage: String?
 
+    // bookings already turned into hobby log entries (F4), so Add to log shows as done
+    private(set) var loggedBookingIds: Set<String> = []
+
     private let service = BookingService()
 
     func load(userId: String?) async {
@@ -61,6 +64,7 @@ final class MyBookingsViewModel {
                 loaded[index].waitlistPosition = try? await service.waitlistPosition(of: loaded[index])
             }
             bookings = loaded
+            loggedBookingIds = (try? await HobbyLogService().loggedBookingIds(userId: userId)) ?? []
             errorMessage = nil
         } catch {
             errorMessage = error.localizedDescription
@@ -96,6 +100,12 @@ final class MyBookingsViewModel {
             bookings.removeAll { $0.id == booking.id }
         } catch {
             errorMessage = "Couldn't leave the waitlist. \(error.localizedDescription)"
+        }
+    }
+
+    func markLogged(_ booking: Booking) {
+        if let id = booking.id {
+            loggedBookingIds.insert(id)
         }
     }
 
