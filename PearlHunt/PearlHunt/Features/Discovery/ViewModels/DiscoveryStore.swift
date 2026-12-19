@@ -86,9 +86,31 @@ final class DiscoveryStore {
             .sorted { $0.rating > $1.rating }
     }
 
-    /// Most booked activities, for "Popular this week".
+    /// "Popular this week": the activities with the most people booked into sessions in the next
+    /// seven days. Booking (F3) updates each session's `bookedCount`, so this follows real bookings;
+    /// ties fall back to the listing's all-time booking count.
     var popular: [Listing] {
-        Array(listings.sorted { $0.bookingCount > $1.bookingCount }.prefix(5))
+        let booked = bookedThisWeek
+        return Array(listings.sorted {
+            let left = booked[$0.id ?? ""] ?? 0
+            let right = booked[$1.id ?? ""] ?? 0
+            return left == right ? $0.bookingCount > $1.bookingCount : left > right
+        }.prefix(5))
+    }
+
+    /// People booked per listing in sessions starting within the next seven days.
+    var bookedThisWeek: [String: Int] {
+        let weekEnd = Date.now.addingTimeInterval(7 * 24 * 60 * 60)
+        return slots
+            .filter { $0.startDate > .now && $0.startDate < weekEnd }
+            .reduce(into: [:]) { $0[$1.activityId, default: 0] += $1.bookedCount }
+    }
+
+    /// Reloads sessions so "Popular this week" and spots left include the newest bookings.
+    func refreshSlots() async {
+        if let latest = try? await service.fetchUpcomingSlots() {
+            slots = latest
+        }
     }
 
     /// Activities in the categories the explorer saves most, excluding ones already saved.

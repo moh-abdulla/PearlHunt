@@ -31,6 +31,11 @@ struct DiscoveryHomeView: View {
             .task {
                 if store.phase == .idle { await store.load(for: session.currentUser) }
             }
+            // Coming back from a booking (F3): pick up the new spot counts for "Popular this week".
+            .onAppear {
+                guard store.phase == .loaded else { return }
+                Task { await store.refreshSlots() }
+            }
             .navigationDestination(for: DiscoveryRoute.self) { $0.destination }
         }
     }
@@ -89,9 +94,11 @@ struct DiscoveryHomeView: View {
             .padding(.horizontal, PHSpacing.l)
             .padding(.top, PHSpacing.xs)
 
+            let booked = store.bookedThisWeek
             ForEach(store.popular) { listing in
                 NavigationLink(value: DiscoveryRoute.detail(listing.id ?? "")) {
-                    PopularActivityCard(listing: listing, isSaved: store.isSaved(listing)) {
+                    PopularActivityCard(listing: listing, isSaved: store.isSaved(listing),
+                                        bookedThisWeek: booked[listing.id ?? ""] ?? 0) {
                         Task { await store.toggleSaved(listing) }
                     }
                 }

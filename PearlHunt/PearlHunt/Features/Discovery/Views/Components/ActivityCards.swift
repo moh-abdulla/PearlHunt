@@ -86,6 +86,8 @@ struct HighlightedText: View {
 struct PopularActivityCard: View {
     let listing: Listing
     let isSaved: Bool
+    /// People booked into this activity's sessions in the next seven days (from Booking, F3).
+    var bookedThisWeek = 0
     let onToggleSaved: () -> Void
 
     var body: some View {
@@ -112,6 +114,12 @@ struct PopularActivityCard: View {
                 Label(listing.locationName, systemImage: "mappin.and.ellipse")
                     .font(.phFootnote)
                     .foregroundStyle(Color.phInk2)
+                if bookedThisWeek > 0 {
+                    Label(bookedThisWeek == 1 ? "1 person booked this week" : "\(bookedThisWeek) people booked this week",
+                          systemImage: "flame")
+                        .font(.phFootnote)
+                        .foregroundStyle(Color.phBrand)
+                }
                 HStack {
                     Text(listing.priceText)
                         .font(.phHeadline)
