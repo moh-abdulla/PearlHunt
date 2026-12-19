@@ -23,6 +23,45 @@ final class NewEntryViewModel {
     private let service = HobbyLogService()
     private let maxPhotoBytes = 10_000_000
 
+    // set when editing an entry that already exists
+    let existingEntry: HobbyEntry?
+    // set when logging a past booking with "Add to log" on My bookings
+    let bookingId: String?
+    // the photo the entry already has on cloudinary, kept unless it's removed or replaced
+    private(set) var existingPhotoURL: String?
+    private(set) var bookingNote: String?
+
+    init() {
+        existingEntry = nil
+        bookingId = nil
+    }
+
+    init(editing entry: HobbyEntry) {
+        existingEntry = entry
+        bookingId = entry.bookingId
+        title = entry.title
+        category = entry.category
+        date = entry.date
+        notes = entry.notes
+        visibility = entry.visibility
+        existingPhotoURL = entry.photoURL
+    }
+
+    // fills in what the booking already knows, so only a photo and notes are left
+    init(booking: Booking) {
+        existingEntry = nil
+        bookingId = booking.id
+        title = booking.activityTitle
+        category = HobbyEntry.categories.contains(booking.activityCategory)
+            ? booking.activityCategory : HobbyEntry.categories[0]
+        date = min(booking.startDate, .now)
+        bookingNote = "From your booking on \(booking.dateText) with \(booking.providerName)."
+    }
+
+    var isEditing: Bool {
+        existingEntry != nil
+    }
+
     // it loads the picked photo and shrinks it to a jpeg before the upload
     func loadPhoto() async {
         photoError = nil
@@ -48,6 +87,7 @@ final class NewEntryViewModel {
         photoItem = nil
         photoData = nil
         photoError = nil
+        existingPhotoURL = nil
     }
 
     func save(userId: String?) async -> HobbyEntry? {
@@ -62,10 +102,23 @@ final class NewEntryViewModel {
         defer { isSaving = false }
 
         do {
-            var photoURL: String?
+            // a new photo replaces the old one, otherwise the old one stays
+            var photoURL = existingPhotoURL
             if let photoData {
                 photoURL = try await CloudinaryService.shared.uploadImage(photoData, folder: "hobbylog").absoluteString
             }
+
+            if var updated = existingEntry {
+                updated.title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+                updated.category = category
+                updated.date = date
+                updated.notes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
+                updated.photoURL = photoURL
+                updated.visibility = visibility
+                try await service.updateEntry(updated)
+                return updated
+            }
+
             let entry = HobbyEntry(
                 id: nil,
                 userId: userId,
@@ -75,7 +128,7 @@ final class NewEntryViewModel {
                 notes: notes.trimmingCharacters(in: .whitespacesAndNewlines),
                 photoURL: photoURL,
                 visibility: visibility,
-                bookingId: nil,
+                bookingId: bookingId,
                 createdAt: .now
             )
             return try await service.addEntry(entry)

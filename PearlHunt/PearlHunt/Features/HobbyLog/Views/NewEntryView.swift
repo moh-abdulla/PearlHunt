@@ -6,7 +6,25 @@ struct NewEntryView: View {
 
     @Environment(\.dismiss) private var dismiss
     @Environment(SessionStore.self) private var session
-    @State private var viewModel = NewEntryViewModel()
+    @State private var viewModel: NewEntryViewModel
+
+    // a new, empty entry (the + button)
+    init(onSave: @escaping (HobbyEntry) -> Void) {
+        _viewModel = State(initialValue: NewEntryViewModel())
+        self.onSave = onSave
+    }
+
+    // changing an entry that already exists
+    init(editing entry: HobbyEntry, onSave: @escaping (HobbyEntry) -> Void) {
+        _viewModel = State(initialValue: NewEntryViewModel(editing: entry))
+        self.onSave = onSave
+    }
+
+    // a past booking added to the log
+    init(booking: Booking, onSave: @escaping (HobbyEntry) -> Void) {
+        _viewModel = State(initialValue: NewEntryViewModel(booking: booking))
+        self.onSave = onSave
+    }
 
     var body: some View {
         NavigationStack {
@@ -14,6 +32,10 @@ struct NewEntryView: View {
                 VStack(alignment: .leading, spacing: PHSpacing.l) {
                     if let error = viewModel.errorMessage {
                         MessageBanner(text: error)
+                    }
+
+                    if let bookingNote = viewModel.bookingNote {
+                        MessageBanner(text: bookingNote, style: .info)
                     }
 
                     photoSection
@@ -58,7 +80,7 @@ struct NewEntryView: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .phScreenBackground()
-            .navigationTitle("New entry")
+            .navigationTitle(viewModel.isEditing ? "Edit entry" : "New entry")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -96,6 +118,13 @@ struct NewEntryView: View {
                         Image(uiImage: image)
                             .resizable()
                             .scaledToFill()
+                    } else if let urlString = viewModel.existingPhotoURL, let url = URL(string: urlString) {
+                        // the photo the entry already has
+                        AsyncImage(url: url) { image in
+                            image.resizable().scaledToFill()
+                        } placeholder: {
+                            ProgressView()
+                        }
                     } else {
                         VStack(spacing: PHSpacing.xs) {
                             Image(systemName: "camera")
@@ -120,7 +149,7 @@ struct NewEntryView: View {
                         .foregroundStyle(Color.phBrand)
                 }
                 Spacer()
-                if viewModel.photoData != nil {
+                if viewModel.photoData != nil || viewModel.existingPhotoURL != nil {
                     Button("Remove photo") { viewModel.removePhoto() }
                         .font(.phFootnote)
                         .foregroundStyle(Color.phBrand)
