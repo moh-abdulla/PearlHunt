@@ -102,18 +102,6 @@ struct MyBookingsView: View {
         .navigationDestination(item: $bookAgainId) { activityId in
             BookingFlowView(listingId: activityId)
         }
-        #if DEBUG
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                NavigationLink {
-                    DevActivityPickerView()
-                } label: {
-                    Image(systemName: "hammer")
-                }
-                .accessibilityLabel("Test booking")
-            }
-        }
-        #endif
     }
 }
 
