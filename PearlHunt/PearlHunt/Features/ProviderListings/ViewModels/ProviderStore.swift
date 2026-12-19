@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import FirebaseFirestore
 
 /// Shared state for every Provider tab (Dashboard, Calendar and the screens they open):
 /// the provider's listings, their time slots, and the bookings and requests for each slot.
@@ -24,6 +25,18 @@ final class ProviderStore {
     /// Set when the provider taps "See reviews & reply" on a listing; `ProviderTabs` then
     /// opens the Reviews tab (F7) on that listing and clears it.
     var reviewsRequestListingId: String?
+
+    /// A short message when the admin (F9) approves or rejects one of the provider's listings
+    /// while the app is open, e.g. "Kids Clay Camp was approved".
+    var statusNotice: StatusNotice?
+
+    struct StatusNotice: Equatable {
+        let listingId: String
+        let approved: Bool
+        let text: String
+    }
+
+    @ObservationIgnored private var listingsListener: ListenerRegistration?
 
     private(set) var providerId = ""
     private(set) var providerName = ""
@@ -81,11 +94,56 @@ final class ProviderStore {
             listings = fetched
             slots = try await slotService.fetchSlots(providerId: uid)
             await applyLiveRatings()
+            listenForStatusChanges(providerId: uid)
             isUsingSampleData = false
             errorMessage = nil
         } catch {
             useSampleData()
             errorMessage = "Couldn't reach PearlHunt right now, so sample data is shown."
+        }
+    }
+
+    // MARK: Admin decisions (F9)
+
+    /// Starts listening to this provider's listings. When a Pending listing becomes Approved or
+    /// Rejected, the dashboard updates its tag and shows a notice without pulling to refresh.
+    private func listenForStatusChanges(providerId: String) {
+        listingsListener?.remove()
+        listingsListener = listingService.listenToListings(providerId: providerId) { [weak self] fetched in
+            self?.merge(fetched)
+        }
+    }
+
+    /// Takes the latest listings from Firestore but keeps the live ratings already worked out.
+    private func merge(_ fetched: [Listing]) {
+        guard !isUsingSampleData, hasLoaded else { return }
+        var notice: StatusNotice?
+        let merged = fetched.map { latest -> Listing in
+            guard let current = listings.first(where: { $0.id == latest.id }) else { return latest }
+            var updated = latest
+            updated.rating = current.rating
+            updated.reviewCount = current.reviewCount
+            if current.status == .pending, let id = latest.id {
+                switch latest.status {
+                case .approved:
+                    notice = StatusNotice(listingId: id, approved: true,
+                                          text: "\(latest.title) was approved. Explorers can now find and book it.")
+                case .rejected:
+                    let reason = latest.adminNote.map { " Reason: \($0)" } ?? ""
+                    notice = StatusNotice(listingId: id, approved: false,
+                                          text: "\(latest.title) needs changes before it can go live.\(reason)")
+                default:
+                    break
+                }
+            }
+            return updated
+        }
+        listings = merged
+        if let notice {
+            statusNotice = notice
+            if notice.approved {
+                Task { await applyLiveRatings() }
+            }
         }
     }
 

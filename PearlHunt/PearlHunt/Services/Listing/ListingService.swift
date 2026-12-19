@@ -15,6 +15,19 @@ struct ListingService {
             .sorted { $0.createdAt > $1.createdAt }
     }
 
+    /// Keeps listening to one provider's listings, so an admin's approve or reject decision (F9)
+    /// reaches the dashboard straight away. Call `remove()` on the result to stop.
+    func listenToListings(providerId: String,
+                          onChange: @escaping @MainActor ([Listing]) -> Void) -> ListenerRegistration {
+        collection.whereField("providerId", isEqualTo: providerId).addSnapshotListener { snapshot, _ in
+            guard let snapshot else { return }
+            let listings = snapshot.documents
+                .compactMap { try? $0.data(as: Listing.self) }
+                .sorted { $0.createdAt > $1.createdAt }
+            Task { @MainActor in onChange(listings) }
+        }
+    }
+
     /// Listings that admins approved — the ones Explorers can see and book.
     func fetchApprovedListings() async throws -> [Listing] {
         let snapshot = try await collection.whereField("status", isEqualTo: ListingStatus.approved.rawValue).getDocuments()

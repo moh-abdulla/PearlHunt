@@ -16,6 +16,18 @@ struct ProviderListingsHomeView: View {
                         MessageBanner(text: message, style: .info)
                     }
 
+                    // F9: the admin's decision arrives live while the dashboard is open.
+                    if let notice = store.statusNotice {
+                        Button {
+                            store.statusNotice = nil
+                        } label: {
+                            MessageBanner(text: notice.text, style: notice.approved ? .success : .error)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityHint("Dismisses the message")
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                    }
+
                     HStack(spacing: PHSpacing.s) {
                         StatTile(value: "\(store.visibleListings.count)", label: "listings")
                         StatTile(value: "\(store.bookingsThisWeek)", label: "bookings this week", highlighted: true)
@@ -58,6 +70,13 @@ struct ProviderListingsHomeView: View {
                 .padding(.bottom, PHSpacing.xl)
             }
             .phScreenBackground()
+            .animation(.snappy, value: store.statusNotice)
+            .task(id: store.statusNotice) {
+                // Hide the admin decision message after a few seconds.
+                guard store.statusNotice != nil else { return }
+                try? await Task.sleep(for: .seconds(8))
+                store.statusNotice = nil
+            }
             .toolbar(.hidden, for: .navigationBar)
             .refreshable { await store.load(for: session.currentUser) }
             .task {
