@@ -21,4 +21,23 @@ struct HobbyLogService {
         saved.id = ref.documentID
         return saved
     }
+
+    // saves the changes to an entry that already exists
+    func updateEntry(_ entry: HobbyEntry) async throws {
+        guard let id = entry.id else { return }
+        try await entries.document(id).setData(try Firestore.Encoder().encode(entry))
+    }
+
+    //removes the entry from firestore. the photo stays on cloudinary,
+    // because the app only has an upload preset and can't delete there
+    func deleteEntry(_ entry: HobbyEntry) async throws {
+        guard let id = entry.id else { return }
+        try await entries.document(id).delete()
+    }
+
+    // the bookings this user has already added to their hobby log
+    func loggedBookingIds(userId: String) async throws -> Set<String> {
+        let mine = try await fetchEntries(userId: userId)
+        return Set(mine.compactMap(\.bookingId))
+    }
 }
