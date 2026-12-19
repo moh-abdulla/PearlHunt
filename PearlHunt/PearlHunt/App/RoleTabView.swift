@@ -107,15 +107,30 @@ struct HostTabs: View {
 struct AdminTabs: View {
     var body: some View {
         TabView {
-            Tab("Home", systemImage: "chart.bar") { AdminHomeView() }
-            Tab("Listings", systemImage: "list.bullet.rectangle") { TabPlaceholder(title: "Listings", systemImage: "list.bullet.rectangle") }
-            Tab("Reports", systemImage: "flag") { ReviewReportsAdminView() }   // F7 reported reviews and replies
-            Tab("Users", systemImage: "person.3") { TabPlaceholder(title: "Users", systemImage: "person.3") }
-            Tab("Log", systemImage: "clock.arrow.circlepath") { TabPlaceholder(title: "Log", systemImage: "clock.arrow.circlepath") }
+            Tab("Home", systemImage: "chart.bar") {
+                AdminHomeView()
+            }
+
+            Tab("Listings", systemImage: "list.bullet.rectangle") {
+                AdminHomeView(startPage: .listings)
+            }
+
+            Tab("Reports", systemImage: "flag") {
+                AdminReportsHomeView()
+            }
+
+            Tab("Users", systemImage: "person.3") {
+                AdminUserDirectoryView()
+            }
+
+            Tab("Log", systemImage: "doc.text") {
+                AdminHomeView(startPage: .log)
+            }
         }
         .tint(.phBrand)
     }
 }
+
 
 #Preview("Explorer") { RoleTabView(role: .explorer).environment(SessionStore()) }
 #Preview("Admin") { RoleTabView(role: .admin).environment(SessionStore()) }
