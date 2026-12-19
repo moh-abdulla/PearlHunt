@@ -71,7 +71,17 @@ struct BookingFlowView: View {
             BookingSummaryView(viewModel: viewModel)
         }
         .task { await viewModel.load() }
-        .onAppear { viewModel.onFinish = { dismiss() } }
+        .onAppear {
+            viewModel.onFinish = {
+                // close the screens opened after this one first, then this one,
+                // so Done goes all the way back to where Book now was tapped
+                showSummary = false
+                Task {
+                    try? await Task.sleep(for: .milliseconds(500))
+                    dismiss()
+                }
+            }
+        }
         .refreshable { await viewModel.load() }
     }
 }
