@@ -28,6 +28,17 @@ struct ActivityDetailView: View {
                   let actor = ReviewActor(user: session.currentUser) else { return }
             await reviewsStore.refresh(listing: listing, actor: actor)
         }
+        // Keep the Discover cards in step when a review is written, edited or removed here.
+        .onChange(of: liveRatingKey) {
+            guard reviewsStore.hasLoaded(listingID: listingId) else { return }
+            let summary = reviewsStore.ratingSummary(for: listingId)
+            store.updateRating(listingId: listingId, average: summary.average, count: summary.count)
+        }
+    }
+
+    private var liveRatingKey: String {
+        let summary = reviewsStore.ratingSummary(for: listingId)
+        return "\(reviewsStore.hasLoaded(listingID: listingId))|\(summary.average ?? 0)|\(summary.count)"
     }
 
     /// Live F7 rating once the reviews have loaded; the listing's saved rating only if loading failed.
@@ -35,7 +46,7 @@ struct ActivityDetailView: View {
         guard reviewsStore.hasLoaded(listingID: listingId) else {
             // Don't flash the listing's saved rating while the live one loads.
             if reviewsStore.storageError == nil { return "Loading reviews…" }
-            return "\(listing.ratingText) (\(listing.reviewCount) reviews)"
+            return listing.ratingWithCountText
         }
         let summary = reviewsStore.ratingSummary(for: listingId)
         guard let average = summary.average else { return "No reviews yet" }

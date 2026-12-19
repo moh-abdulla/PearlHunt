@@ -37,9 +37,28 @@ final class DiscoveryStore {
                 savedIds = (try? await service.fetchSavedIds(uid: uid)) ?? savedIds
             }
             phase = .loaded
+            await applyLiveRatings()
         } catch {
             if listings.isEmpty { phase = .failed }
         }
+    }
+
+    /// Swaps every listing's saved rating for the live one from its reviews (F7), so cards,
+    /// "Best rated" ordering and the provider profile match what explorers actually wrote.
+    func applyLiveRatings() async {
+        let ratings = await service.fetchRatings(listingIds: listings.compactMap(\.id))
+        for index in listings.indices {
+            if let id = listings[index].id, let live = ratings[id] {
+                listings[index].apply(live)
+            }
+        }
+    }
+
+    /// Updates one listing after its reviews were read or changed on the Reviews screens.
+    func updateRating(listingId: String, average: Double?, count: Int) {
+        guard let index = listings.firstIndex(where: { $0.id == listingId }) else { return }
+        listings[index].rating = average ?? 0
+        listings[index].reviewCount = count
     }
 
     /// The same activity can exist twice (a provider's own copy and the sample catalog);

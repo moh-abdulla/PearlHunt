@@ -55,7 +55,7 @@ struct PriceRatingLine: View {
                 Image(systemName: "star.fill")
                     .foregroundStyle(Color.phStar)
                     .imageScale(.small)
-                Text(showsReviewCount ? "\(listing.ratingText) (\(listing.reviewCount))" : listing.ratingText)
+                Text(showsReviewCount ? listing.ratingWithCountText : listing.ratingText)
                     .foregroundStyle(Color.phInk)
             }
         }
@@ -119,7 +119,7 @@ struct PopularActivityCard: View {
                     Spacer()
                     HStack(spacing: 3) {
                         Image(systemName: "star.fill").foregroundStyle(Color.phStar).imageScale(.small)
-                        Text("\(listing.ratingText) (\(listing.reviewCount))").foregroundStyle(Color.phInk2)
+                        Text(listing.ratingWithCountText).foregroundStyle(Color.phInk2)
                     }
                     .font(.phFootnote)
                 }

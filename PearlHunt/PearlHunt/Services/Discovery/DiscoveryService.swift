@@ -75,4 +75,38 @@ struct DiscoveryService {
             "createdAt": Timestamp(date: .now)
         ])
     }
+
+    // MARK: Ratings (F7)
+
+    /// The live star rating of each listing, worked out from its F7 reviews
+    /// (`reviews/{listingId}/entries`). It counts the same reviews as the Reviews screen:
+    /// deleted reviews and ratings removed by an admin are left out.
+    /// Listings whose reviews couldn't be read are missing from the result.
+    func fetchRatings(listingIds: [String]) async -> [String: ListingRating] {
+        var ratings: [String: ListingRating] = [:]
+        for id in listingIds {
+            guard let snapshot = try? await db.collection(FirestoreCollections.reviews)
+                .document(id).collection("entries")
+                .whereField("isDeleted", isEqualTo: false)
+                .getDocuments() else { continue }
+            let stars = snapshot.documents.compactMap { document -> Double? in
+                let fields = document.data()
+                guard fields["ratingRemoved"] as? Bool != true else { return nil }
+                return (fields["rating"] as? NSNumber)?.doubleValue
+            }
+            ratings[id] = ListingRating(stars: stars)
+        }
+        return ratings
+    }
+}
+
+/// A listing's average rating and number of reviews, read from F7.
+struct ListingRating: Equatable {
+    let average: Double
+    let count: Int
+
+    init(stars: [Double]) {
+        count = stars.count
+        average = stars.isEmpty ? 0 : stars.reduce(0, +) / Double(stars.count)
+    }
 }

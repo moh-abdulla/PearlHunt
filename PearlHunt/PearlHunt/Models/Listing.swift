@@ -39,8 +39,20 @@ struct Listing: Identifiable, Codable, Hashable {
         "BHD " + pricePerPerson.formatted(.number.precision(.fractionLength(0...3)))
     }
 
+    /// "4.7", or "New" while the listing has no reviews yet.
     var ratingText: String {
-        rating.formatted(.number.precision(.fractionLength(1)))
+        reviewCount == 0 ? "New" : rating.formatted(.number.precision(.fractionLength(1)))
+    }
+
+    /// "4.7 (12)", or "New" while the listing has no reviews yet.
+    var ratingWithCountText: String {
+        reviewCount == 0 ? "New" : "\(ratingText) (\(reviewCount))"
+    }
+
+    /// Replaces the saved rating with the live one from the listing's F7 reviews.
+    mutating func apply(_ live: ListingRating) {
+        rating = live.average
+        reviewCount = live.count
     }
 }
 
