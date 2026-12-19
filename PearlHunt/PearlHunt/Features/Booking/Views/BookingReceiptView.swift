@@ -4,6 +4,7 @@ import SwiftUI
 struct BookingReceiptView: View {
     let booking: Booking
     var justBooked = false
+    var onDone: () -> Void = {}
 
     var body: some View {
         ScrollView {
@@ -22,6 +23,13 @@ struct BookingReceiptView: View {
         .navigationTitle(justBooked ? "" : "Receipt")
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(justBooked)
+        .toolbar {
+            if justBooked {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { onDone() }
+                }
+            }
+        }
         .safeAreaInset(edge: .bottom) {
             if justBooked {
                 NavigationLink {

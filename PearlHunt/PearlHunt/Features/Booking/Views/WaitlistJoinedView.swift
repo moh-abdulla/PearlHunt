@@ -4,6 +4,7 @@ import SwiftUI
 struct WaitlistJoinedView: View {
     let booking: Booking
     let position: Int
+    var onDone: () -> Void = {}
 
     var body: some View {
         ScrollView {
@@ -42,6 +43,11 @@ struct WaitlistJoinedView: View {
         }
         .phScreenBackground()
         .navigationBarBackButtonHidden(true)
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Done") { onDone() }
+            }
+        }
         .safeAreaInset(edge: .bottom) {
             NavigationLink {
                 MyBookingsView()

@@ -61,7 +61,7 @@ struct CardPaymentView: View {
         }
         .navigationDestination(isPresented: $showReceipt) {
             if let booking = viewModel.confirmedBooking {
-                BookingReceiptView(booking: booking, justBooked: true)
+                BookingReceiptView(booking: booking, justBooked: true, onDone: viewModel.onFinish)
             }
         }
     }
