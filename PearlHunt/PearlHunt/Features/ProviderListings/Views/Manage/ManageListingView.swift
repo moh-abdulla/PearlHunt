@@ -47,6 +47,19 @@ struct ManageListingView: View {
                 HStack(spacing: PHSpacing.s) {
                     StatTile(value: "\(listing.bookingCount)", label: "bookings")
                     StatTile(value: listing.reviewCount > 0 ? listing.ratingText : "–", label: "rating", highlighted: true)
+                    StatTile(value: "\(listing.reviewCount)", label: listing.reviewCount == 1 ? "review" : "reviews")
+                }
+
+                if listing.status == .approved {
+                    // F7: read what explorers wrote and reply, in the Reviews tab.
+                    Button {
+                        store.openReviews(for: listing)
+                    } label: {
+                        Label("See reviews & reply", systemImage: "star.bubble")
+                            .font(.phButton)
+                            .frame(maxWidth: .infinity, minHeight: 52)
+                    }
+                    .buttonStyle(PHButtonStyle(kind: .secondary))
                 }
 
                 if let errorMessage {

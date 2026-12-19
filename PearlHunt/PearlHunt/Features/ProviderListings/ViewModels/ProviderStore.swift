@@ -21,6 +21,10 @@ final class ProviderStore {
     private(set) var isUsingSampleData = false
     var errorMessage: String?
 
+    /// Set when the provider taps "See reviews & reply" on a listing; `ProviderTabs` then
+    /// opens the Reviews tab (F7) on that listing and clears it.
+    var reviewsRequestListingId: String?
+
     private(set) var providerId = ""
     private(set) var providerName = ""
 
@@ -76,12 +80,32 @@ final class ProviderStore {
             }
             listings = fetched
             slots = try await slotService.fetchSlots(providerId: uid)
+            await applyLiveRatings()
             isUsingSampleData = false
             errorMessage = nil
         } catch {
             useSampleData()
             errorMessage = "Couldn't reach PearlHunt right now, so sample data is shown."
         }
+    }
+
+    // MARK: Ratings (F7)
+
+    /// Shows the real rating from each listing's F7 reviews instead of the saved number.
+    func applyLiveRatings() async {
+        guard !isUsingSampleData else { return }
+        let ids = listings.filter { $0.status == .approved }.compactMap(\.id)
+        let ratings = await DiscoveryService().fetchRatings(listingIds: ids)
+        for index in listings.indices {
+            if let id = listings[index].id, let live = ratings[id] {
+                listings[index].apply(live)
+            }
+        }
+    }
+
+    /// Opens the Reviews tab on this listing so the provider can read and reply.
+    func openReviews(for listing: Listing) {
+        reviewsRequestListingId = listing.id
     }
 
     // MARK: Listings

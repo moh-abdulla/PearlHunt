@@ -45,16 +45,28 @@ struct ProviderTabs: View {
     @State private var reviewsViewModel = ReviewsViewModel()
     @Environment(ReviewsStore.self) private var reviewsStore
     @Environment(SessionStore.self) private var session
+    @State private var selectedTab = ProviderTab.dashboard
+
+    enum ProviderTab: Hashable {
+        case dashboard, calendar, reviews, account
+    }
 
     var body: some View {
-        TabView {
-            Tab("Dashboard", systemImage: "square.grid.2x2") { ProviderListingsHomeView() }
-            Tab("Calendar", systemImage: "calendar") { EventCalendarView() }
-            Tab("Reviews", systemImage: "star.bubble") { ReviewsHomeView(viewModel: reviewsViewModel) }
-            Tab("Account", systemImage: "person.crop.circle") { ProfileHomeView() }
+        TabView(selection: $selectedTab) {
+            Tab("Dashboard", systemImage: "square.grid.2x2", value: .dashboard) { ProviderListingsHomeView() }
+            Tab("Calendar", systemImage: "calendar", value: .calendar) { EventCalendarView() }
+            Tab("Reviews", systemImage: "star.bubble", value: .reviews) { ReviewsHomeView(viewModel: reviewsViewModel) }
+            Tab("Account", systemImage: "person.crop.circle", value: .account) { ProfileHomeView() }
         }
         .tint(.phBrand)
         .environment(providerStore)
+        // "See reviews & reply" on Manage listing (F2) opens that listing in the Reviews tab (F7).
+        .onChange(of: providerStore.reviewsRequestListingId) { _, listingId in
+            guard let listingId else { return }
+            reviewsViewModel.selectListing(listingId)
+            selectedTab = .reviews
+            providerStore.reviewsRequestListingId = nil
+        }
         .task(id: session.stateKey) {
             reviewsViewModel.configure(store: reviewsStore, actor: ReviewActor(user: session.currentUser))
         }
