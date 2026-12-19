@@ -1,6 +1,7 @@
+
 import SwiftUI
 
-// this is used by both booking and hobby log cards
+// will be used by both booking and hobby log cards
 struct CategoryThumbnail: View {
     let category: String
     var size: CGFloat = 56
