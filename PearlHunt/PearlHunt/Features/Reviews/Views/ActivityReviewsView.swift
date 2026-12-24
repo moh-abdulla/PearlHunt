@@ -6,9 +6,12 @@ struct ActivityReviewsView: View {
     let listingId: String
 
     @Environment(DiscoveryStore.self) private var discoveryStore
-    @Environment(WaitlistStore.self) private var bookings
     @Environment(ReviewsStore.self) private var reviewsStore
     @Environment(SessionStore.self) private var session
+
+    /// Only explorers the provider marked as attended (F2 check-in) can write a review.
+    /// Checked against the explorer's bookings (F3).
+    @State private var hasAttended = false
 
     var body: some View {
         Group {
@@ -25,10 +28,9 @@ struct ActivityReviewsView: View {
             }
         }
         .toolbar(.hidden, for: .tabBar)
-    }
-
-    /// Only explorers the provider marked as attended (F2 check-in) can write a review.
-    private var hasAttended: Bool {
-        bookings.bookings.contains { $0.activityId == listingId && $0.isAttended }
+        .task {
+            guard let userId = session.currentUser?.id else { return }
+            hasAttended = await BookingService().hasAttended(userId: userId, activityId: listingId)
+        }
     }
 }

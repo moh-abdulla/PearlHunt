@@ -1,0 +1,120 @@
+import Foundation
+import FirebaseFirestore
+
+struct Booking: Identifiable, Codable, Hashable {
+    @DocumentID var id: String?
+    var reference: String
+    var activityId: String
+    var activityTitle: String
+    var activityCategory: String
+    var providerName: String
+    var location: String
+    var userId: String
+    var userName: String?
+    var slotId: String
+    var startDate: Date
+    var endDate: Date
+    var people: Int
+    var totalPrice: Double
+    var status: BookingStatus
+    var paymentMethod: PaymentMethod
+    var waitlistPosition: Int?
+    var createdAt: Date
+    var paymentStatus: PaymentStatus?
+    var cardLast4: String?
+    var paidAt: Date?
+    var refundAmount: Double?
+    var cancelledAt: Date?
+    var confirmedAt: Date?              // when it was booked, or when it came off the waitlist
+    var promotedFromWaitlist: Bool?
+    var rescheduledAt: Date?
+
+    var dateText: String {
+        startDate.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
+    }
+
+    var timeText: String {
+        let start = startDate.formatted(date: .omitted, time: .shortened)
+        let end = endDate.formatted(date: .omitted, time: .shortened)
+        return "\(start) – \(end)"
+    }
+
+    var peopleText: String {
+        people == 1 ? "1 person" : "\(people) people"
+    }
+
+    var priceText: String {
+        "BHD " + totalPrice.formatted(.number.precision(.fractionLength(0...3)))
+    }
+
+    var pricePerPerson: Double {
+        totalPrice / Double(max(people, 1))
+    }
+
+    // the free cancellation hour counts from here
+    var confirmedTime: Date {
+        confirmedAt ?? createdAt
+    }
+
+    // true if this booking's time overlaps the given time
+    func overlaps(start: Date, end: Date) -> Bool {
+        startDate < end && start < endDate
+    }
+
+    static func makeReference() -> String {
+        "PH-\(Int.random(in: 10_000...99_999))"
+    }
+}
+
+enum BookingStatus: String, Codable {
+    case confirmed
+    case waitlisted
+    case cancelled
+    case attended
+
+    var label: String {
+        switch self {
+        case .confirmed: "Confirmed"
+        case .waitlisted: "Waitlisted"
+        case .cancelled: "Cancelled"
+        case .attended: "Attended"
+        }
+    }
+}
+
+enum PaymentMethod: String, Codable {
+    case payAtVenue
+    case cardSimulated
+
+    var label: String {
+        switch self {
+        case .payAtVenue: "Pay at venue"
+        case .cardSimulated: "Card (demo)"
+        }
+    }
+}
+
+enum PaymentStatus: String, Codable {
+    case dueAtVenue
+    case paid
+    case refunded
+    case partlyRefunded
+    case notCharged
+
+    var label: String {
+        switch self {
+        case .dueAtVenue: "Due at venue"
+        case .paid: "Paid"
+        case .refunded: "Refunded"
+        case .partlyRefunded: "Partly refunded"
+        case .notCharged: "Not charged"
+        }
+    }
+}
+
+extension Double {
+    // money in bahraini dinars, e.g. BHD 15.5
+    var bhdText: String {
+        "BHD " + formatted(.number.precision(.fractionLength(0...3)))
+    }
+}

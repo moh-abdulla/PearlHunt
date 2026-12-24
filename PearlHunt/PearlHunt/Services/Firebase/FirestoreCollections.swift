@@ -1,7 +1,7 @@
 import Foundation
-
-/// Every Firestore collection name lives here, so nobody mistypes one.
-/// Add a constant for your feature's collections when you need them.
+ 
+/// every Firestore collection name lives here, so nobody mistypes one.
+/// add a constant for your feature's collections when you need them.
 enum FirestoreCollections {
     static let users = "users"
     static let listings = "listings"                // F2 · Listing
@@ -13,4 +13,6 @@ enum FirestoreCollections {
     static let waitlist = "waitlist"                // F15 · WaitlistEntry
     static let reviews = "reviews"                  // F7 · reviews/{listingID}/entries/{authorID}
     static let reviewReports = "reviewReports"      // F7 · reviewReports/{listingID}/entries/{reportID}
+    static let hobbyEntries = "hobbyEntries"        // F4 · HobbyEntry
 }
+ 
