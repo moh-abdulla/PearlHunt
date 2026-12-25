@@ -3,8 +3,6 @@ import SwiftUI
 struct MyBookingsView: View {
     @Environment(SessionStore.self) private var session
     @State private var viewModel = MyBookingsViewModel()
-    @State private var bookingToCancel: Booking?
-    @State private var bookingToLeave: Booking?
     @State private var bookingToView: Booking?
     @State private var bookingToReschedule: Booking?
     @State private var bookAgainId: String?
@@ -48,8 +46,8 @@ struct MyBookingsView: View {
                                           tab: viewModel.selectedTab,
                                           onView: { bookingToView = booking },
                                           onReschedule: { bookingToReschedule = booking },
-                                          onCancel: { bookingToCancel = booking },
-                                          onLeaveWaitlist: { bookingToLeave = booking },
+                                          onCancel: { Task { await viewModel.cancel(booking) } },
+                                          onLeaveWaitlist: { Task { await viewModel.leaveWaitlist(booking) } },
                                           onBookAgain: { bookAgainId = booking.activityId },
                                           isLogged: viewModel.loggedBookingIds.contains(booking.id ?? ""),
                                           onAddToLog: { bookingToLog = booking },
@@ -72,30 +70,6 @@ struct MyBookingsView: View {
         .phScreenBackground()
         .navigationTitle("My bookings")
         .task { await viewModel.load(userId: session.currentUser?.id) }
-        .confirmationDialog("Cancel this booking?",
-                            isPresented: Binding(get: { bookingToCancel != nil },
-                                                 set: { if !$0 { bookingToCancel = nil } }),
-                            titleVisibility: .visible,
-                            presenting: bookingToCancel) { booking in
-            Button("Cancel booking", role: .destructive) {
-                Task { await viewModel.cancel(booking) }
-            }
-            Button("Keep booking", role: .cancel) {}
-        } message: { booking in
-            Text("\(booking.activityTitle) on \(booking.dateText). \(CancellationPolicy.cancelMessage(for: booking))")
-        }
-        .confirmationDialog("Leave the waitlist?",
-                            isPresented: Binding(get: { bookingToLeave != nil },
-                                                 set: { if !$0 { bookingToLeave = nil } }),
-                            titleVisibility: .visible,
-                            presenting: bookingToLeave) { booking in
-            Button("Leave waitlist", role: .destructive) {
-                Task { await viewModel.leaveWaitlist(booking) }
-            }
-            Button("Stay in line", role: .cancel) {}
-        } message: { booking in
-            Text("You'll lose your place (#\(booking.waitlistPosition ?? 1)) for \(booking.activityTitle) on \(booking.dateText).")
-        }
         .navigationDestination(item: $bookingToView) { booking in
             BookingReceiptView(booking: booking)
         }
@@ -125,12 +99,18 @@ struct MyBookingCard: View {
     let tab: BookingTab
     var onView: () -> Void = {}
     var onReschedule: () -> Void = {}
+    // these run after the user confirms in the popup
     var onCancel: () -> Void = {}
     var onLeaveWaitlist: () -> Void = {}
     var onBookAgain: () -> Void = {}
     var isLogged = false
     var onAddToLog: () -> Void = {}
     var onRate: () -> Void = {}
+
+    // the "are you sure?" popups are attached to the buttons themselves,
+    // so they open from the booking that was tapped and not the middle of the screen
+    @State private var confirmCancel = false
+    @State private var confirmLeave = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: PHSpacing.s) {
@@ -200,7 +180,13 @@ struct MyBookingCard: View {
                     CardButton(title: "Reschedule", action: onReschedule)
                         .disabled(!canReschedule)
                         .opacity(canReschedule ? 1 : 0.4)
-                    CardButton(title: "Cancel", isDestructive: true, action: onCancel)
+                    CardButton(title: "Cancel", isDestructive: true) { confirmCancel = true }
+                        .confirmationDialog("Cancel this booking?", isPresented: $confirmCancel, titleVisibility: .visible) {
+                            Button("Cancel booking", role: .destructive, action: onCancel)
+                            Button("Keep booking", role: .cancel) {}
+                        } message: {
+                            Text("\(booking.activityTitle) on \(booking.dateText). \(CancellationPolicy.cancelMessage(for: booking))")
+                        }
                         .disabled(!canCancel)
                         .opacity(canCancel ? 1 : 0.4)
                 }
@@ -213,7 +199,13 @@ struct MyBookingCard: View {
                 }
             }
         case .waitlist:
-            CardButton(title: "Leave waitlist", isDestructive: true, action: onLeaveWaitlist)
+            CardButton(title: "Leave waitlist", isDestructive: true) { confirmLeave = true }
+                .confirmationDialog("Leave the waitlist?", isPresented: $confirmLeave, titleVisibility: .visible) {
+                    Button("Leave waitlist", role: .destructive, action: onLeaveWaitlist)
+                    Button("Stay in line", role: .cancel) {}
+                } message: {
+                    Text("You'll lose your place (#\(booking.waitlistPosition ?? 1)) for \(booking.activityTitle) on \(booking.dateText).")
+                }
         case .past:
             HStack(spacing: PHSpacing.xs) {
                 CardButton(title: "Rate", isPrimary: true, action: onRate)
