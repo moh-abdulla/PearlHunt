@@ -7,6 +7,7 @@ struct ProfileHomeView: View {
     enum Section: String, CaseIterable {
         case profile = "Profile"
         case hobbyLog = "Hobby Log"
+        case friends = "Friends"
     }
 
     @Environment(SessionStore.self) private var session
@@ -30,6 +31,8 @@ struct ProfileHomeView: View {
 
                 if showsHobbyLog && section == .hobbyLog {
                     HobbyLogHomeView()      // F4 — Mohamed
+                } else if showsHobbyLog && section == .friends {
+                    F8FriendsHomeView()
                 } else {
                     // F5 — Hadi: replace with the real profile screen
                     PlaceholderContent(systemImage: "person.crop.circle")
