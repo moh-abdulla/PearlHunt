@@ -32,11 +32,9 @@ struct Booking: Identifiable, Codable, Hashable {
     var dateText: String {
         startDate.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
     }
-
+    
     var timeText: String {
-        let start = startDate.formatted(date: .omitted, time: .shortened)
-        let end = endDate.formatted(date: .omitted, time: .shortened)
-        return "\(start) – \(end)"
+        "\(startDate.time24Text)–\(endDate.time24Text)"
     }
 
     var peopleText: String {
@@ -117,4 +115,23 @@ extension Double {
     var bhdText: String {
         "BHD " + formatted(.number.precision(.fractionLength(0...3)))
     }
+}
+
+extension Date {
+    // the time in 24 hour format, ex: 14:00, whatever the phone's 12/24 hour setting is
+    var time24Text: String {
+        Date.time24Formatter.string(from: self)
+    }
+
+    // ex: Mon 21 Dec, 14:00
+    var dayAndTime24Text: String {
+        "\(formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))), \(time24Text)"
+    }
+
+    private static let time24Formatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "HH:mm"
+        return formatter
+    }()
 }

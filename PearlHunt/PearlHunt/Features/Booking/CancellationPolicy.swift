@@ -102,6 +102,6 @@ enum CancellationPolicy {
     }
 
     private static func format(_ date: Date) -> String {
-        date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute())
+        date.dayAndTime24Text
     }
 }

@@ -7,15 +7,47 @@ struct MonthSection: Identifiable {
     let entries: [HobbyEntry]
 }
 
+// the date filter on the hobby log
+enum HobbyDateRange: String, CaseIterable, Identifiable {
+    case allTime = "All time"
+    case thisMonth = "This month"
+    case lastThreeMonths = "Last 3 months"
+    case thisYear = "This year"
+
+    var id: String { rawValue }
+
+    func contains(_ date: Date, calendar: Calendar = .current, now: Date = .now) -> Bool {
+        switch self {
+        case .allTime:
+            return true
+        case .thisMonth:
+            return calendar.isDate(date, equalTo: now, toGranularity: .month)
+        case .lastThreeMonths:
+            guard let start = calendar.date(byAdding: .month, value: -3, to: now) else { return true }
+            return date >= start
+        case .thisYear:
+            return calendar.isDate(date, equalTo: now, toGranularity: .year)
+        }
+    }
+}
+
 @MainActor
 @Observable
 final class HobbyLogViewModel {
     private(set) var entries: [HobbyEntry] = []
     var selectedCategory: String?
+    var selectedRange: HobbyDateRange = .allTime
     private(set) var isLoading = false
     var errorMessage: String?
 
+    // badges the user has now, and every badge they've ever been given
+    private(set) var earnedBadgeIds: Set<String> = []
+    private var everGivenBadgeIds: Set<String> = []
+    // set when saving an entry earns new badges, shows the "New badge!" sheet
+    var newBadges: [AchievementBadge] = []
+
     private let service = HobbyLogService()
+    private let badgeService = BadgeService()
 
     func load(userId: String?) async {
         guard let userId else {
@@ -29,7 +61,15 @@ final class HobbyLogViewModel {
             errorMessage = nil
         } catch {
             errorMessage = error.localizedDescription
+            return
         }
+
+        if let awards = try? await badgeService.fetchAwards(userId: userId) {
+            earnedBadgeIds = awards.active
+            everGivenBadgeIds = awards.everGiven
+        }
+        // this also catches badges earned somewhere else, like Add to log on My bookings
+        await checkBadges(userId: userId)
     }
 
     // this is called after the new entry screen saves, so the list updates without reloading
@@ -45,6 +85,7 @@ final class HobbyLogViewModel {
         entries.sort { $0.date > $1.date }
     }
 
+    // badges stay once earned, even if the entries behind them are deleted later
     func delete(_ entry: HobbyEntry) async {
         do {
             try await service.deleteEntry(entry)
@@ -58,13 +99,47 @@ final class HobbyLogViewModel {
         }
     }
 
+    // gives any badge the entries now qualify for. a badge an admin took away isn't given back
+    func checkBadges(userId: String?) async {
+        guard let userId else { return }
+        let stats = self.stats
+        let earnedNow = AchievementBadge.allCases.filter {
+            $0.isEarned(stats) && !everGivenBadgeIds.contains($0.id)
+        }
+        guard !earnedNow.isEmpty else { return }
+
+        do {
+            try await badgeService.award(earnedNow, to: userId)
+            for badge in earnedNow {
+                earnedBadgeIds.insert(badge.id)
+                everGivenBadgeIds.insert(badge.id)
+            }
+            newBadges = earnedNow
+        } catch {
+            errorMessage = "Couldn't save your new badge. \(error.localizedDescription)"
+        }
+    }
+
+    func isEarned(_ badge: AchievementBadge) -> Bool {
+        earnedBadgeIds.contains(badge.id)
+    }
+
+    var stats: HobbyStats {
+        HobbyStats(entries: entries)
+    }
+
     var categories: [String] {
         Array(Set(entries.map(\.category))).sorted()
     }
 
     var filteredEntries: [HobbyEntry] {
-        guard let selectedCategory else { return entries }
-        return entries.filter { $0.category == selectedCategory }
+        entries.filter { entry in
+            (selectedCategory == nil || entry.category == selectedCategory) && selectedRange.contains(entry.date)
+        }
+    }
+
+    var isFiltering: Bool {
+        selectedCategory != nil || selectedRange != .allTime
     }
 
     var sections: [MonthSection] {
@@ -85,8 +160,9 @@ final class HobbyLogViewModel {
 
     var categoryCount: Int { categories.count }
 
-    var thisMonthCount: Int {
-        let calendar = Calendar.current
-        return entries.filter { calendar.isDate($0.date, equalTo: .now, toGranularity: .month) }.count
+    var weekStreak: Int { stats.currentWeekStreak }
+
+    var earnedCount: Int {
+        AchievementBadge.allCases.filter(isEarned).count
     }
 }

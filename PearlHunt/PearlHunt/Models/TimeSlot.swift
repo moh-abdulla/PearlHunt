@@ -1,5 +1,3 @@
-
-
 import Foundation
 import FirebaseFirestore
 
@@ -20,10 +18,9 @@ struct TimeSlot: Identifiable, Codable, Hashable {
         spotsLeft == 0
     }
 
+    // 24 hour times
     var timeText: String {
-        let start = startDate.formatted(date: .omitted, time: .shortened)
-        let end = endDate.formatted(date: .omitted, time: .shortened)
-        return "\(start) – \(end)"
+        "\(startDate.time24Text)–\(endDate.time24Text)"
     }
 
     var availabilityText: String {

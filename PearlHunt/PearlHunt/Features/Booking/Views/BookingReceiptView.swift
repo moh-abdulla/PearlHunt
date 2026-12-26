@@ -75,7 +75,7 @@ struct BookingReceiptView: View {
             Text(booking.reference)
                 .font(.phTitle2)
                 .foregroundStyle(Color.phInk)
-            Text("Booked \(booking.createdAt.formatted(date: .abbreviated, time: .shortened))")
+            Text("Booked \(booking.createdAt.dayAndTime24Text)")
                 .font(.phFootnote)
                 .foregroundStyle(Color.phInk2)
 
@@ -93,11 +93,11 @@ struct BookingReceiptView: View {
             Divider().overlay(Color.phLine)
             ReceiptRow(label: "Payment", value: paymentText)
             if let paidAt = booking.paidAt {
-                ReceiptRow(label: "Paid", value: paidAt.formatted(date: .abbreviated, time: .shortened))
+                ReceiptRow(label: "Paid", value: paidAt.dayAndTime24Text)
             }
             if booking.status == .cancelled {
                 if let cancelledAt = booking.cancelledAt {
-                    ReceiptRow(label: "Cancelled", value: cancelledAt.formatted(date: .abbreviated, time: .shortened))
+                    ReceiptRow(label: "Cancelled", value: cancelledAt.dayAndTime24Text)
                 }
                 ReceiptRow(label: "Refund", value: (booking.refundAmount ?? 0).bhdText, isBold: true)
             }

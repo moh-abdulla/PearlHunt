@@ -1,0 +1,128 @@
+// F3 · Booking, Waitlist & Rescheduling and F4 · Hobby Log & Achievement Badges — Firestore Security Rules
+//
+// Paste these blocks INSIDE the existing `match /databases/{database}/documents { ... }`
+// in Firebase console → Firestore → Rules, next to the rules for the other collections.
+// Test them in the Rules Playground before publishing.
+//
+// These only take effect once the group removes the catch-all rule
+// (`match /{document=**} { allow read, write: if request.auth != null; }`),
+// because Firestore allows a request if ANY rule allows it.
+//
+// Collections (see BookingService.swift, HobbyLogService.swift, BadgeService.swift):
+//   bookings/{bookingId}
+//   timeSlots/{slotId}            (created by providers in F2; booking only changes the counts)
+//   hobbyEntries/{entryId}
+//   badges/{badgeId}              (catalog, managed by admins in F10)
+//   userBadges/{userId_badgeId}   (awards, managed by admins in F10)
+
+function phSignedIn() {
+  return request.auth != null;
+}
+
+function phRole() {
+  return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
+}
+
+function phIsAdmin() {
+  return phSignedIn() && phRole() == 'admin';
+}
+
+// providers check people in, move sessions and manage their time slots (F2)
+function phIsStaff() {
+  return phSignedIn() && phRole() in ['provider', 'admin'];
+}
+
+function phChangedOnly(keys) {
+  return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys);
+}
+
+// the badges the hobby log can give out by itself
+function phHobbyBadge(badgeId) {
+  return badgeId in ['first-pearl', 'five-pearls', 'ten-pearls', 'explorer', 'voyager', 'on-a-roll', 'been-there'];
+}
+
+match /bookings/{bookingId} {
+  // signed-in users can read bookings: providers list attendees,
+  // and waitlist places are worked out from who else is waiting for the same time
+  allow read: if phSignedIn();
+
+  // explorers can only book or join a waitlist for themselves
+  allow create: if phSignedIn()
+    && request.resource.data.userId == request.auth.uid
+    && request.resource.data.status in ['confirmed', 'waitlisted'];
+
+  // the explorer can change their own booking (cancel, reschedule) but not give it to someone else
+  allow update: if phSignedIn()
+    && resource.data.userId == request.auth.uid
+    && request.resource.data.userId == resource.data.userId;
+
+  // when someone cancels, their app confirms the next people on the waitlist,
+  // so anyone signed in may turn a waitlisted booking into a confirmed one, and change nothing else
+  allow update: if phSignedIn()
+    && resource.data.status == 'waitlisted'
+    && request.resource.data.status == 'confirmed'
+    && phChangedOnly(['status', 'confirmedAt', 'promotedFromWaitlist', 'waitlistPosition', 'paymentMethod', 'paymentStatus']);
+
+  // providers and admins (check-in, moving a session)
+  allow update: if phIsStaff();
+
+  // leaving the waitlist deletes the waitlisted booking
+  allow delete: if phSignedIn()
+    && resource.data.userId == request.auth.uid
+    && resource.data.status == 'waitlisted';
+}
+
+match /timeSlots/{slotId} {
+  allow read: if phSignedIn();
+
+  // providers create, edit and delete their own time slots (F2)
+  allow create, update, delete: if phIsStaff();
+
+  // booking, cancelling, the waitlist and rescheduling only change the two counts,
+  // and can never book more people than the time slot holds
+  allow update: if phSignedIn()
+    && phChangedOnly(['bookedCount', 'waitlistCount'])
+    && request.resource.data.bookedCount >= 0
+    && request.resource.data.bookedCount <= resource.data.capacity
+    && request.resource.data.waitlistCount >= 0;
+}
+
+match /hobbyEntries/{entryId} {
+  // your own entries, plus anyone's that aren't set to "Only me" (friends-only is checked by the feed, F8)
+  allow read: if phSignedIn()
+    && (resource.data.userId == request.auth.uid || resource.data.visibility != 'onlyMe');
+
+  allow create: if phSignedIn() && request.resource.data.userId == request.auth.uid;
+
+  allow update: if phSignedIn()
+    && resource.data.userId == request.auth.uid
+    && request.resource.data.userId == resource.data.userId;
+
+  allow delete: if phSignedIn() && resource.data.userId == request.auth.uid;
+}
+
+match /badges/{badgeId} {
+  allow read: if phSignedIn();
+
+  // the hobby log adds its own badges to the catalog the first time someone earns one
+  allow create: if phSignedIn() && phHobbyBadge(badgeId) && request.resource.data.source == 'hobbyLog';
+
+  // anything else is the admins' (F10)
+  allow create, update, delete: if phIsAdmin();
+}
+
+match /userBadges/{awardId} {
+  allow read: if phSignedIn()
+    && (resource.data.userId == request.auth.uid || phIsAdmin());
+
+  // the hobby log can only give the signed-in user one of its own badges, once.
+  // taking badges away (isActive false) is only for admins, so the app can't undo that
+  allow create: if phSignedIn()
+    && awardId == request.auth.uid + '_' + request.resource.data.badgeId
+    && request.resource.data.userId == request.auth.uid
+    && phHobbyBadge(request.resource.data.badgeId)
+    && request.resource.data.awardedBy == 'hobbyLog'
+    && request.resource.data.isActive == true;
+
+  allow create, update, delete: if phIsAdmin();
+}

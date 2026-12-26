@@ -137,7 +137,7 @@ final class BookingFlowViewModel {
  
     private func summaryLine(activity: BookableActivity, slot: TimeSlot) -> String {
         let day = slot.startDate.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
-        let time = slot.startDate.formatted(date: .omitted, time: .shortened)
+        let time = slot.startDate.time24Text
         let who = people == 1 ? "1 person" : "\(people) people"
         return "\(activity.title) on \(day) at \(time), \(who)."
     }
@@ -292,4 +292,3 @@ final class BookingFlowViewModel {
         )
     }
 }
- 

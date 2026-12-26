@@ -7,6 +7,7 @@ struct HobbyLogHomeView: View {
     @State private var showNewEntry = false
     @State private var entryToEdit: HobbyEntry?
     @State private var entryToDelete: HobbyEntry?
+    @State private var selectedBadge: AchievementBadge?
 
     var body: some View {
         ScrollView {
@@ -18,7 +19,28 @@ struct HobbyLogHomeView: View {
                 HStack(spacing: PHSpacing.xs) {
                     StatBox(value: viewModel.totalCount, label: "Experiences")
                     StatBox(value: viewModel.categoryCount, label: "Categories")
-                    StatBox(value: viewModel.thisMonthCount, label: "This month")
+                    StatBox(value: viewModel.weekStreak, label: "Week streak")
+                }
+
+                badgesSection
+
+                HStack {
+                    Menu {
+                        Picker("Date", selection: $viewModel.selectedRange) {
+                            ForEach(HobbyDateRange.allCases) { range in
+                                Text(range.rawValue).tag(range)
+                            }
+                        }
+                    } label: {
+                        Label(viewModel.selectedRange.rawValue, systemImage: "calendar")
+                            .font(.phCallout)
+                            .foregroundStyle(Color.phInk)
+                            .padding(.horizontal, PHSpacing.s)
+                            .frame(minHeight: 36)
+                            .background(Color.phSurface, in: Capsule())
+                            .overlay(Capsule().strokeBorder(Color.phLine))
+                    }
+                    Spacer()
                 }
 
                 if !viewModel.categories.isEmpty {
@@ -41,13 +63,17 @@ struct HobbyLogHomeView: View {
                     ProgressView()
                         .frame(maxWidth: .infinity)
                         .padding(.top, PHSpacing.xl)
-                } else if viewModel.filteredEntries.isEmpty {
+                } else if viewModel.entries.isEmpty {
                     EmptyStateView(systemImage: "book.closed",
                                    title: "No entries yet",
                                    message: "Log an activity you did to start your hobby journey.",
                                    actionTitle: "Add an entry") {
                         showNewEntry = true
                     }
+                } else if viewModel.filteredEntries.isEmpty {
+                    EmptyStateView(systemImage: "line.3.horizontal.decrease.circle",
+                                   title: "Nothing here",
+                                   message: "No entries match these filters. Try a different date or category.")
                 } else {
                     Text("Press and hold an entry to edit or delete it.")
                         .font(.phCaption)
@@ -73,6 +99,7 @@ struct HobbyLogHomeView: View {
             }
             .padding(PHSpacing.l)
             .animation(.snappy, value: viewModel.selectedCategory)
+            .animation(.snappy, value: viewModel.selectedRange)
         }
         .refreshable { await viewModel.load(userId: session.currentUser?.id) }
         .toolbar {
@@ -96,6 +123,7 @@ struct HobbyLogHomeView: View {
         .sheet(isPresented: $showNewEntry) {
             NewEntryView { entry in
                 viewModel.add(entry)
+                Task { await viewModel.checkBadges(userId: session.currentUser?.id) }
             }
         }
         .sheet(item: $entryToEdit) { entry in
@@ -115,7 +143,40 @@ struct HobbyLogHomeView: View {
         } message: { entry in
             Text("\(entry.title) on \(entry.dateText) will be removed from your hobby log.")
         }
+        .sheet(item: $selectedBadge) { badge in
+            BadgeDetailSheet(badge: badge, isEarned: viewModel.isEarned(badge), stats: viewModel.stats)
+        }
+        .sheet(isPresented: Binding(get: { !viewModel.newBadges.isEmpty },
+                                    set: { if !$0 { viewModel.newBadges = [] } })) {
+            NewBadgesSheet(badges: viewModel.newBadges)
+        }
         .task { await viewModel.load(userId: session.currentUser?.id) }
+    }
+
+    // the earned badges are in color, locked ones in grey. tap one to see how to earn it
+    private var badgesSection: some View {
+        VStack(alignment: .leading, spacing: PHSpacing.s) {
+            HStack {
+                Text("Badges").phOverline()
+                Spacer()
+                Text("\(viewModel.earnedCount) of \(AchievementBadge.allCases.count)")
+                    .font(.phCaption)
+                    .foregroundStyle(Color.phInk2)
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: PHSpacing.xs) {
+                    ForEach(AchievementBadge.allCases) { badge in
+                        Button {
+                            selectedBadge = badge
+                        } label: {
+                            BadgeTile(badge: badge, isEarned: viewModel.isEarned(badge))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            .scrollClipDisabled()
+        }
     }
 }
 
