@@ -151,8 +151,8 @@ struct ListingBannerArea: View {
             .fill(CategoryGradient(category: listing.categoryKind))
             .frame(height: height)
             .overlay {
-                if let photo = listing.photoURLs.first, let url = URL(string: photo) {
-                    AsyncImage(url: url) { $0.resizable().scaledToFill() } placeholder: {
+                if let photo = listing.photoURLs.first {
+                    ListingPhoto(photoURL: photo) {
                         CategoryIcon(category: listing.categoryKind, size: height * 0.62)
                     }
                 } else {

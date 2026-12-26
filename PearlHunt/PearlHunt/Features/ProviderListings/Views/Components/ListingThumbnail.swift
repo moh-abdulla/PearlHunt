@@ -12,10 +12,8 @@ struct ListingThumbnail: View {
             .fill(CategoryGradient(category: category))
             .frame(width: size, height: size)
             .overlay {
-                if let photoURL, let url = URL(string: photoURL) {
-                    AsyncImage(url: url) { image in
-                        image.resizable().scaledToFill()
-                    } placeholder: {
+                if let photoURL {
+                    ListingPhoto(photoURL: photoURL) {
                         CategoryIcon(category: category, size: size)
                     }
                     .frame(width: size, height: size)
@@ -39,10 +37,8 @@ struct ListingBanner: View {
             .fill(CategoryGradient(category: category))
             .frame(height: height)
             .overlay {
-                if let photoURL, let url = URL(string: photoURL) {
-                    AsyncImage(url: url) { image in
-                        image.resizable().scaledToFill()
-                    } placeholder: {
+                if let photoURL {
+                    ListingPhoto(photoURL: photoURL) {
                         CategoryIcon(category: category, size: height * 0.58)
                     }
                 } else {
@@ -51,6 +47,31 @@ struct ListingBanner: View {
             }
             .clipShape(RoundedRectangle(cornerRadius: PHRadius.l, style: .continuous))
             .accessibilityHidden(true)
+    }
+}
+
+/// A listing photo that fills its frame. Uploaded photos are web URLs (Cloudinary); the sample
+/// catalog's photos ship inside the app as "asset:<image name>", so Discover works offline too.
+struct ListingPhoto<Placeholder: View>: View {
+    static var assetPrefix: String { "asset:" }
+
+    let photoURL: String
+    @ViewBuilder let placeholder: () -> Placeholder
+
+    var body: some View {
+        if photoURL.hasPrefix(Self.assetPrefix) {
+            Image(String(photoURL.dropFirst(Self.assetPrefix.count)))
+                .resizable()
+                .scaledToFill()
+        } else if let url = URL(string: photoURL) {
+            AsyncImage(url: url) { image in
+                image.resizable().scaledToFill()
+            } placeholder: {
+                placeholder()
+            }
+        } else {
+            placeholder()
+        }
     }
 }
 
