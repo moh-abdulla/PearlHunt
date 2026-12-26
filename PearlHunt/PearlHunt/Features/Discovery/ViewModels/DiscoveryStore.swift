@@ -113,6 +113,46 @@ final class DiscoveryStore {
         }
     }
 
+    /// "Featured today": one of the five best-rated activities that has a photo, changing each day.
+    var featured: Listing? {
+        let top = listings
+            .filter { !$0.photoURLs.isEmpty }
+            .sorted { $0.rating == $1.rating ? $0.reviewCount > $1.reviewCount : $0.rating > $1.rating }
+            .prefix(5)
+        guard !top.isEmpty else { return nil }
+        let day = Calendar.current.ordinality(of: .day, in: .year, for: .now) ?? 0
+        return top[top.startIndex + day % top.count]
+    }
+
+    /// "Near you": the closest activities to the explorer's location or chosen area.
+    /// Empty until a location is known.
+    var nearby: [Listing] {
+        guard let origin else { return [] }
+        return Array(listings.sorted { $0.distance(from: origin) < $1.distance(from: origin) }.prefix(8))
+    }
+
+    /// "This weekend": activities with a session on the coming Friday or Saturday, soonest first.
+    var thisWeekend: [(listing: Listing, start: Date)] {
+        let calendar = Calendar.current
+        let weekEnd = Date.now.addingTimeInterval(7 * 24 * 60 * 60)
+        var firstSession: [String: Date] = [:]
+        for slot in slots where slot.startDate > .now && slot.startDate < weekEnd && slot.spotsLeft > 0 {
+            let weekday = calendar.component(.weekday, from: slot.startDate)
+            guard weekday == 6 || weekday == 7 else { continue }   // Friday, Saturday
+            if firstSession[slot.activityId].map({ slot.startDate < $0 }) ?? true {
+                firstSession[slot.activityId] = slot.startDate
+            }
+        }
+        var upcoming: [(listing: Listing, start: Date)] = []
+        for listing in listings {
+            if let id = listing.id, let start = firstSession[id] {
+                upcoming.append((listing: listing, start: start))
+            }
+        }
+        upcoming.sort { $0.start < $1.start }
+        return Array(upcoming.prefix(8))
+    }
+
     /// Activities in the categories the explorer saves most, excluding ones already saved.
     var recommended: [Listing] {
         let favourite = favouriteCategories

@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// F1 · Discovery Search & Location Map — Jassim Thamer
-/// The Discover tab: greeting, category chips, "Recommended for you" and "Popular this week".
+/// The Discover tab: greeting, category chips, "Featured today", "Recommended for you",
+/// "Near you", "This weekend" and "Popular this week".
 /// Pull down to refresh; loading, error and empty states follow the Figma.
 struct DiscoveryHomeView: View {
     @Environment(SessionStore.self) private var session
@@ -79,8 +80,24 @@ struct DiscoveryHomeView: View {
         VStack(alignment: .leading, spacing: PHSpacing.m) {
             categoryChips
 
+            if let featured = store.featured {
+                NavigationLink(value: DiscoveryRoute.detail(featured.id ?? "")) {
+                    FeaturedActivityCard(listing: featured)
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal, PHSpacing.l)
+            }
+
             RecommendedCard()
                 .padding(.horizontal, PHSpacing.l)
+
+            if !nearbyItems.isEmpty {
+                ActivityCarousel(title: "Near you", systemImage: "location", items: nearbyItems)
+            }
+
+            if !weekendItems.isEmpty {
+                ActivityCarousel(title: "This weekend", systemImage: "calendar", items: weekendItems)
+            }
 
             HStack {
                 Text("Popular this week")
@@ -105,6 +122,20 @@ struct DiscoveryHomeView: View {
                 .buttonStyle(.plain)
                 .padding(.horizontal, PHSpacing.l)
             }
+        }
+    }
+
+    private var nearbyItems: [ActivityCarousel.Item] {
+        store.nearby.map { listing in
+            ActivityCarousel.Item(listing: listing,
+                                  detail: store.distance(to: listing).map { "\(distanceText($0)) away" } ?? listing.area)
+        }
+    }
+
+    private var weekendItems: [ActivityCarousel.Item] {
+        store.thisWeekend.map { entry in
+            ActivityCarousel.Item(listing: entry.listing,
+                                  detail: entry.start.formatted(.dateTime.weekday(.abbreviated).hour().minute()))
         }
     }
 
