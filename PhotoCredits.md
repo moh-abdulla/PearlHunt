@@ -9,7 +9,7 @@ Sample activity photos in the Discover catalog (F1). All are free-licence images
 - **bahraini-cooking-class** – Kabsa 001.jpg by Vengolis, CC BY-SA 3.0 – https://commons.wikimedia.org/wiki/File:Kabsa_001.jpg
 - **coastal-cycling-tour** – 13-06-27-breda-by-RalfR-017.jpg by Ralf Roletschek, CC BY 3.0 – https://commons.wikimedia.org/wiki/File:13-06-27-breda-by-RalfR-017.jpg
 - **desert-stargazing-camp** – 20180410 072209 Bedouin tent interior.jpg by Fayeqalnatour, CC BY-SA 4.0 – https://commons.wikimedia.org/wiki/File:20180410_072209_Bedouin_tent_interior.jpg
-- **dhow-sunset-cruise** – Dhows at BFC - panoramio.jpg by abcdz2000, CC BY 3.0 – https://commons.wikimedia.org/wiki/File:Dhows_at_BFC_-_panoramio.jpg
+- **dhow-sunset-cruise** – Bahrain Launch by Nestor Sander 19 96.jpg by Nestor Sander, Public domain – https://commons.wikimedia.org/wiki/File:Bahrain_Launch_by_Nestor_Sander_19_96.jpg
 - **glaze-paint-night** – Training of crafts.jpg by Dainius Babilas, CC BY-SA 3.0 – https://commons.wikimedia.org/wiki/File:Training_of_crafts.jpg
 - **hand-built-ceramics** – Abformen Keramikschale mit Gipsform 2.JPG by Poupou l'quourouce, CC BY 3.0 – https://commons.wikimedia.org/wiki/File:Abformen_Keramikschale_mit_Gipsform_2.JPG
 - **henna-art-workshop** – A bride body art Hindu culture religion rites rituals sights.jpg by kunjan detroja from Mumbai, Maharastra, India, CC BY-SA 2.0 – https://commons.wikimedia.org/wiki/File:A_bride_body_art_Hindu_culture_religion_rites_rituals_sights.jpg

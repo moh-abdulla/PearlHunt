@@ -241,10 +241,8 @@ struct RecommendedTile: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            RoundedRectangle(cornerRadius: PHRadius.s, style: .continuous)
-                .fill(CategoryGradient(category: listing.categoryKind))
-                .frame(height: 64)
-                .overlay { CategoryIcon(category: listing.categoryKind, size: 64) }
+            ListingBannerArea(listing: listing, height: 64)
+                .clipShape(RoundedRectangle(cornerRadius: PHRadius.s, style: .continuous))
             Text(listing.title)
                 .font(.phCaption)
                 .foregroundStyle(Color.phInk)
