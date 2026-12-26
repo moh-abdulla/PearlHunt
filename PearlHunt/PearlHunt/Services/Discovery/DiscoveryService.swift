@@ -7,15 +7,29 @@ struct DiscoveryService {
     private var db: Firestore { Firestore.firestore() }
     private let listingService = ListingService()
 
-    /// Approved listings, with the sample catalog written once if it's missing.
+    /// Approved listings. The sample catalog is written when it's missing, and refreshed when
+    /// this version of the app has activities or photos that Firestore doesn't have yet.
     func fetchApprovedListings() async throws -> [Listing] {
         var listings = try await listingService.fetchApprovedListings()
-        if !listings.contains(where: { $0.id?.hasPrefix(ExplorerCatalog.idPrefix) == true }) {
-            let catalog = ExplorerCatalog.make()
-            try await writeCatalog(catalog)
-            listings += catalog.listings
+        let catalog = ExplorerCatalog.make()
+        let stored = Dictionary(listings.compactMap { listing in listing.id.map { ($0, listing) } },
+                                uniquingKeysWith: { first, _ in first })
+        // New activities, or ones whose photo changed since they were saved.
+        let outdated = catalog.listings.filter { listing in
+            guard let id = listing.id, let saved = stored[id] else { return true }
+            return saved.photoURLs != listing.photoURLs
         }
-        return listings
+        guard !outdated.isEmpty else { return listings }
+
+        let outdatedIds = Set(outdated.compactMap(\.id))
+        let newIds = outdatedIds.subtracting(stored.keys)
+        // Existing sessions keep their bookings; only brand-new activities get sessions written.
+        try await writeCatalog(ExplorerCatalog.Bundle(
+            listings: outdated,
+            slots: catalog.slots.filter { newIds.contains($0.activityId) }
+        ))
+        listings.removeAll { outdatedIds.contains($0.id ?? "") }
+        return listings + outdated
     }
 
     /// Sessions from now on, for every listing.
