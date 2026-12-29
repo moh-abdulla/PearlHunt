@@ -25,7 +25,7 @@ struct ExplorerTabs: View {
         TabView {
             Tab("Discover", systemImage: "safari") { DiscoveryHomeView() }
             Tab("Map", systemImage: "map") { ExplorerMapView() }
-            Tab("Feed", systemImage: "person.2") { SocialHomeView() }
+            Tab("Feed", systemImage: "person.2") { SocialHomeView() }   // Feed | Messages (F8 + F6)
             Tab("Profile", systemImage: "person.crop.circle") { ProfileHomeView() }   // includes Hobby Log
         }
         .tint(.phBrand)
@@ -89,8 +89,7 @@ struct HostTabs: View {
     var body: some View {
         TabView {
             Tab("Events", systemImage: "calendar.badge.plus") { CommunityEventsHomeView() }
-            Tab("Feed", systemImage: "person.2") { SocialHomeView() }
-            Tab("Messages", systemImage: "bubble.left.and.bubble.right") { MessagingHomeView() }
+            Tab("Feed", systemImage: "person.2") { SocialHomeView() }   // Feed | Messages (F8 + F6)
             Tab("Account", systemImage: "person.crop.circle") { ProfileHomeView() }
         }
         .tint(.phBrand)

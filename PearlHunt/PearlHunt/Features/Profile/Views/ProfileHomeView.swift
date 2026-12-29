@@ -34,12 +34,16 @@ struct ProfileHomeView: View {
                 } else if showsHobbyLog && section == .friends {
                     F8FriendsHomeView()
                 } else {
-                    // F5 — Hadi: replace with the real profile screen
-                    PlaceholderContent(systemImage: "person.crop.circle")
+                    // F5 — Hadi: Replaced Placeholder with the actual Settings Menu
+                    SettingsMainView()
                 }
             }
             .phScreenBackground()
             .navigationTitle(showsHobbyLog ? section.rawValue : "Account")
+            .toolbar {
+                // F5: notifications inbox (bookings, friends, badges, group invites…)
+                ToolbarItem(placement: .topBarTrailing) { NotificationsBellButton() }
+            }
         }
     }
 }
