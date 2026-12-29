@@ -107,7 +107,9 @@ struct ProviderListingsHomeView: View {
                     .background(Color.phSurface, in: Circle())
                     .overlay(Circle().strokeBorder(Color.phLine))
                     .overlay(alignment: .topTrailing) {
-                        Circle().fill(Color.phBrand).frame(width: 9, height: 9).offset(x: -8, y: 8)
+                        // F6: the red dot only shows when there are unread messages.
+                        UnreadMessagesDot()
+                            .offset(x: -8, y: 8)
                     }
             }
             .accessibilityLabel("Messages")
@@ -142,8 +144,9 @@ enum ProviderRoute: Hashable {
         case .listingSlots(let id):
             ListingSlotsView(listingId: id)
         case .messages:
-            // F6 (Messaging) owns this screen; its placeholder content is shown until it's ready.
-            PlaceholderContent(systemImage: "bubble.left.and.bubble.right")
+            // F6 (Hadi): the provider's chats — questions from Explorers about their activities.
+            // MessagesListView uses this Dashboard's NavigationStack, so it has no stack of its own.
+            MessagesListView()
                 .navigationTitle("Messages")
         }
     }
