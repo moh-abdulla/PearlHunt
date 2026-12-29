@@ -87,8 +87,34 @@ enum F8CommunityService {
         try await comments(postID).document(value.id.uuidString).setData(data)
     }
 
+    static func editComment(_ value: F8Comment, postID: UUID) async throws {
+        try await comments(postID).document(value.id.uuidString).updateData([
+            "text": value.text, "edited": true
+        ])
+    }
+
+    static func loadCommentLikes(_ id: UUID, postID: UUID) async throws -> Set<String> {
+        let snapshot = try await comments(postID).document(id.uuidString)
+            .collection("likes").getDocuments()
+        return Set(snapshot.documents.map { $0.documentID })
+    }
+
+    static func setCommentLike(_ id: UUID, postID: UUID, uid: String, liked: Bool) async throws -> Set<String> {
+        let ref = comments(postID).document(id.uuidString).collection("likes").document(uid)
+        if liked {
+            try await ref.setData(["userID": uid, "createdAt": FieldValue.serverTimestamp()])
+        } else {
+            try await ref.delete()
+        }
+        return try await loadCommentLikes(id, postID: postID)
+    }
+
     static func deleteComment(_ id: UUID, postID: UUID) async throws {
-        try await comments(postID).document(id.uuidString).delete()
+        try await comments(postID).document(id.uuidString).updateData([
+            "deleted": true,
+            "text": "",
+            "edited": false
+        ])
     }
 
     static func postReports(_ id: UUID) -> CollectionReference {
@@ -104,3 +130,4 @@ enum F8CommunityService {
         return url.absoluteString
     }
 }
+

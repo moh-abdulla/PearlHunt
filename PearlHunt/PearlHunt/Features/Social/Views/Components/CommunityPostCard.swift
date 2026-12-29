@@ -17,7 +17,7 @@ struct F8PostCard: View {
     private var commentCount: Int {
 
         post.commentEntries.filter {
-            $0.reportCount < f8ReportLimit
+            !$0.isDeleted && $0.reportCount < f8ReportLimit
         }.count
     }
 

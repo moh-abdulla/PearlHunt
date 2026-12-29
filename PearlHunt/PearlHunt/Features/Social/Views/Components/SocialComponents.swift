@@ -17,6 +17,8 @@ struct F8ContentOptions: View {
     let onEdit: () -> Void
     let onDelete: () -> Void
     let onReport: (F8ReportReason?) -> Void
+    var canEdit: Bool = true
+    var onBlock: (() -> Void)? = nil
 
     private enum Stage {
         case options
@@ -202,13 +204,15 @@ struct F8ContentOptions: View {
 
             } else if isMine {
 
-                F8ActionButton(
-                    title: content == "post"
-                    ? "Edit caption & visibility"
-                    : "Edit comment",
-                    primary: false,
-                    action: onEdit
-                )
+                if canEdit {
+                    F8ActionButton(
+                        title: content == "post"
+                        ? "Edit caption & visibility"
+                        : "Edit comment",
+                        primary: false,
+                        action: onEdit
+                    )
+                }
 
                 F8ActionButton(
                     title: "Delete \(content)",
@@ -236,6 +240,10 @@ struct F8ContentOptions: View {
                     ) {
                         stage = .report
                     }
+                }
+
+                if let onBlock {
+                    F8ActionButton(title: "Block user", primary: false, action: onBlock)
                 }
 
             } else {
@@ -346,3 +354,4 @@ struct F8PageHeader: View {
         }
     }
 }
+

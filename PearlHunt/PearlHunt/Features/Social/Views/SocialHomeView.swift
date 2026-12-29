@@ -179,7 +179,8 @@ private struct F8CommunityContent: View {
                     set: { updated in
                         model.setComments(updated, for: post.id)
                     }
-                )
+                ),
+                onBlocked: { uid in model.applyCommentBlock(uid) }
             )
         }
     }
@@ -369,3 +370,4 @@ private struct F8CommunityContent: View {
     SocialHomeView()
         .environment(SessionStore())
 }
+

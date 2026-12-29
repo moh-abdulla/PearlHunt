@@ -21,6 +21,12 @@ struct F8Comment: Identifiable, Codable {
     var authorID: String? = nil
     var edited = false
     var replyToName: String? = nil
+    var replyToID: UUID? = nil
+    var threadRootID: UUID? = nil
+    var deleted: Bool? = nil
+    var isDeleted: Bool { deleted == true }
+    // Optional for compatibility with comments saved before this update.
+    var likedBy: Set<String>? = nil
     var reports: [String: F8ReportReason] = [:]
     var remoteReportCount: Int? = nil
 
@@ -83,3 +89,4 @@ enum F8HighlightPublishError: LocalizedError {
         }
     }
 }
+

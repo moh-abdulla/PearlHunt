@@ -89,6 +89,14 @@ final class F8CommunityViewModel {
         }
     }
 
+    func applyCommentBlock(_ uid: String) {
+        blockedIDs.insert(uid)
+        friendIDs.remove(uid)
+        for index in posts.indices {
+            posts[index].commentEntries.removeAll { $0.authorID == uid }
+        }
+    }
+
     // MARK: - Notifications
 
     func showNotice(_ message: String) {
@@ -540,3 +548,4 @@ final class F8CommunityViewModel {
         optionsPostID = nil
     }
 }
+
