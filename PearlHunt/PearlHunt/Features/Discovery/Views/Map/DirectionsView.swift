@@ -84,7 +84,8 @@ struct DirectionsView: View {
                     .font(.phHeadline)
                     .foregroundStyle(Color.phInk)
                     .lineLimit(1)
-                Text([listing.area, (route.map { $0.distance / 1000 } ?? store.distance(to: listing)).map(distanceText)]
+                // Straight-line, like every other screen; the road distance is shown with the route below.
+                Text([listing.area, store.distance(to: listing).map { "\(distanceText($0)) away" }]
                         .compactMap { $0 }.joined(separator: " • "))
                     .font(.phFootnote)
                     .foregroundStyle(Color.phInk2)
@@ -123,7 +124,7 @@ struct DirectionsView: View {
                     Text("\(route.isEstimate ? "≈ " : "")\(route.durationText)")
                         .font(.phTitle1)
                         .foregroundStyle(Color.phInk)
-                    Text("• \(distanceText(route.distance / 1000))\(route.name.isEmpty ? "" : " via \(route.name)")")
+                    Text("• \(distanceText(route.distance / 1000)) by road\(route.name.isEmpty ? "" : " via \(route.name)")")
                         .font(.phFootnote)
                         .foregroundStyle(Color.phInk2)
                 }

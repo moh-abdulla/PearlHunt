@@ -251,7 +251,7 @@ struct ExplorerMapView: View {
         withAnimation(.snappy) { showNearList = true }
     }
 
-    /// Works out results for the part of the map on screen; distances are measured from its centre.
+    /// Works out results for the part of the map on screen; distances stay measured from the explorer.
     private func searchThisArea() {
         resultsCentre = region.center
         showSearchThisArea = false
@@ -273,7 +273,7 @@ struct ExplorerMapView: View {
         withAnimation(.smooth) { position = .region(wider) }
     }
 
-    /// Moves the map to a typed area; distances are then measured from there.
+    /// Moves the map to a typed area; distances stay measured from the explorer.
     private func searchArea() async {
         let text = areaText.trimmingCharacters(in: .whitespaces)
         guard !text.isEmpty, let place = await PlaceSuggestions.search(text) else { return }

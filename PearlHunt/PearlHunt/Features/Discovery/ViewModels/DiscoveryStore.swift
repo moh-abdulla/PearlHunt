@@ -17,8 +17,8 @@ final class DiscoveryStore {
     private(set) var slots: [ListingSlot] = []
     private(set) var savedIds: [String] = []
 
-    /// The point distances are measured from: the explorer's location, the area they set
-    /// manually, or an area they searched on the Map. Set by `ExplorerLocation`.
+    /// The point distances are measured from: the explorer's location or the area they set
+    /// manually. Set by `ExplorerLocation`.
     var origin: CLLocationCoordinate2D?
 
     private var uid: String?

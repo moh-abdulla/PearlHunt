@@ -22,13 +22,14 @@ final class ExplorerLocation: NSObject {
     private(set) var authorization: CLAuthorizationStatus
     private(set) var current: CLLocationCoordinate2D?
     private(set) var manualPlace: Place?
-    /// An area searched on the Map (e.g. "Hawar Islands"); distances are measured from it until cleared.
+    /// An area searched on the Map (e.g. "Hawar Islands"); the Map shows results around it until cleared.
     private(set) var searchedArea: Place?
     /// True once the explorer answered our "Allow PearlHunt to use your location?" card.
     private(set) var hasAnsweredPrompt: Bool
     /// Changes every time the origin moves, so views can react with `onChange`.
     private(set) var revision = 0
 
+    private var announced: CLLocation?
     private let manager = CLLocationManager()
     private let defaults = UserDefaults.standard
     private let placeKey = "discovery.manualPlace"
@@ -57,9 +58,11 @@ final class ExplorerLocation: NSObject {
         (isAuthorized ? current : nil) ?? manualPlace?.coordinate
     }
 
-    /// The point used for distances: a searched area, otherwise where the explorer is.
+    /// The point every "X km away" is measured from: where the explorer is (GPS or their set area),
+    /// so Discover, the Map and Activity Detail always agree. A searched area only counts when
+    /// there's no location at all.
     var origin: CLLocationCoordinate2D? {
-        searchedArea?.coordinate ?? userCoordinate
+        userCoordinate ?? searchedArea?.coordinate
     }
 
     func setSearchedArea(_ place: Place?) {
@@ -91,10 +94,13 @@ final class ExplorerLocation: NSObject {
     }
 
     private func update(location: CLLocation) {
-        let old = current.map { CLLocation(latitude: $0.latitude, longitude: $0.longitude) }
         current = location.coordinate
-        // Only announce a change when the explorer actually moved (100 m+).
-        if old == nil || old!.distance(from: location) > 100 { revision += 1 }
+        // Only announce a change when the explorer moved 100 m+ from the last announced point,
+        // so small GPS steps still add up instead of leaving distances on an old position.
+        if announced.map({ $0.distance(from: location) > 100 }) ?? true {
+            announced = location
+            revision += 1
+        }
     }
 }
 
