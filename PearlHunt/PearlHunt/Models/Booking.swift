@@ -28,6 +28,7 @@ struct Booking: Identifiable, Codable, Hashable {
     var confirmedAt: Date?              // when it was booked, or when it came off the waitlist
     var promotedFromWaitlist: Bool?
     var rescheduledAt: Date?
+    var depositAmount: Double?          // pay at venue: the 50% paid by card when booking
 
     var dateText: String {
         startDate.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
@@ -47,6 +48,19 @@ struct Booking: Identifiable, Codable, Hashable {
 
     var pricePerPerson: Double {
         totalPrice / Double(max(people, 1))
+    }
+
+    // what has actually been charged: the full price by card, or the deposit for pay at venue
+    var amountPaid: Double {
+        switch paymentMethod {
+        case .cardSimulated: totalPrice
+        case .payAtVenue: paymentStatus == .depositPaid ? (depositAmount ?? 0) : 0
+        }
+    }
+
+    // the rest that's paid at the venue on the day
+    var amountDueAtVenue: Double {
+        paymentMethod == .payAtVenue ? max(0, totalPrice - amountPaid) : 0
     }
 
     // the free cancellation hour counts from here
@@ -94,6 +108,7 @@ enum PaymentMethod: String, Codable {
 
 enum PaymentStatus: String, Codable {
     case dueAtVenue
+    case depositPaid
     case paid
     case refunded
     case partlyRefunded
@@ -102,6 +117,7 @@ enum PaymentStatus: String, Codable {
     var label: String {
         switch self {
         case .dueAtVenue: "Due at venue"
+        case .depositPaid: "Deposit paid"
         case .paid: "Paid"
         case .refunded: "Refunded"
         case .partlyRefunded: "Partly refunded"

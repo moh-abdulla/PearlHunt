@@ -30,7 +30,7 @@ struct WaitlistJoinedView: View {
                 VStack(alignment: .leading, spacing: PHSpacing.s) {
                     Text("How it works").phOverline()
                     Label("If someone cancels, the first person in line whose group fits gets the spot.", systemImage: "person.2")
-                    Label("Your booking is then confirmed automatically, and you pay at the venue.", systemImage: "checkmark.circle")
+                    Label(confirmedText, systemImage: "checkmark.circle")
                     Label("Nothing is charged while you wait.", systemImage: "creditcard")
                     Label("You can leave the waitlist any time from My bookings.", systemImage: "rectangle.portrait.and.arrow.right")
                 }
@@ -60,5 +60,13 @@ struct WaitlistJoinedView: View {
             .padding(.horizontal, PHSpacing.l)
             .padding(.top, PHSpacing.s)
         }
+    }
+
+    // what happens when they get a spot, with the deposit if a card was added
+    private var confirmedText: String {
+        if let deposit = booking.depositAmount, deposit > 0, let last4 = booking.cardLast4 {
+            return "You're then booked automatically. A \(deposit.bhdText) deposit is charged to card •••• \(last4), and you pay the rest at the venue."
+        }
+        return "You're then booked automatically, and you pay at the venue."
     }
 }

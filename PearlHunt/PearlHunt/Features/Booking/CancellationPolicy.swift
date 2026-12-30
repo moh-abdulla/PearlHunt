@@ -4,12 +4,20 @@ import Foundation
 // 1. for 1 hour after booking: free, full refund (only if the activity is at least 24 hours away)
 // 2. after that, until 48 hours (2 days) before the start: 50% refund
 // 3. in the last 2 days: no cancelling or rescheduling, and no refund if you don't show up
+// pay at venue takes a 50% deposit by card, and the refunds above are of that deposit,
+// so someone who doesn't show up still leaves the provider with something for the empty spot
 // the hour counts from when the booking was confirmed, so someone who comes off the waitlist gets it too
 enum CancellationPolicy {
     static let gracePeriod: TimeInterval = 60 * 60
     static let graceMinimumNotice: TimeInterval = 24 * 60 * 60
     static let cutoff: TimeInterval = 48 * 60 * 60
     static let lateRefundRate = 0.5
+    static let depositRate = 0.5
+
+    // 50% of the total, rounded to fils
+    static func deposit(for total: Double) -> Double {
+        (total * depositRate * 1000).rounded() / 1000
+    }
 
     enum Outcome {
         case fullRefund
@@ -32,9 +40,23 @@ enum CancellationPolicy {
         Step(outcome: .notAllowed, title: "No refund", when: "Last 2 days")
     ]
 
-    static let generalNote = "No refund if you don't show up. The free hour only counts if you book at least 24 hours before the start."
+    static let generalNote = "For pay at venue, this is for the 50% deposit. No refund if you don't show up, and no free hour if you book less than 24 hours before."
 
     static let noShowNote = "No refund if you don't show up."
+
+    static let depositNote = "This is for your 50% deposit. If you don't show up, the provider keeps it."
+
+    // the line under the policy, depending on how they pay
+    static func note(for method: PaymentMethod) -> String {
+        method == .payAtVenue ? depositNote : noShowNote
+    }
+
+    static func note(for booking: Booking) -> String {
+        if booking.paymentMethod == .payAtVenue && booking.amountPaid == 0 {
+            return "Nothing was paid in advance, so there's nothing to refund."
+        }
+        return note(for: booking.paymentMethod)
+    }
 
     // the policy with the real dates, for an activity starting at `start` that is booked at `confirmed`
     static func steps(start: Date, confirmedAt confirmed: Date) -> [Step] {
@@ -96,30 +118,31 @@ enum CancellationPolicy {
         booking.startDate.addingTimeInterval(-cutoff)
     }
 
-    // pay at venue never gets a refund because nothing was paid
+    // the refund is of what was paid: the full price by card, or the deposit for pay at venue
     static func refundAmount(for booking: Booking, at now: Date = .now) -> Double {
-        guard booking.paymentMethod == .cardSimulated else { return 0 }
+        let paid = booking.amountPaid
         switch outcome(for: booking, at: now) {
-        case .fullRefund: return booking.totalPrice
-        case .partialRefund: return booking.totalPrice * lateRefundRate
+        case .fullRefund: return paid
+        case .partialRefund: return (paid * lateRefundRate * 1000).rounded() / 1000
         case .notAllowed: return 0
         }
     }
 
     static func paymentStatusAfterCancelling(_ booking: Booking, at now: Date = .now) -> PaymentStatus {
-        guard booking.paymentMethod == .cardSimulated else { return .notCharged }
+        guard booking.amountPaid > 0 else { return .notCharged }
         return outcome(for: booking, at: now) == .fullRefund ? .refunded : .partlyRefunded
     }
 
     // shown in the cancel popup
     static func cancelMessage(for booking: Booking, at now: Date = .now) -> String {
-        guard booking.paymentMethod == .cardSimulated else {
-            return "You chose pay at venue, so nothing was charged and there's nothing to refund."
+        guard booking.amountPaid > 0 else {
+            return "Nothing was paid in advance, so there's nothing to refund."
         }
         let refund = refundAmount(for: booking, at: now).bhdText
+        let what = booking.paymentMethod == .payAtVenue ? "your deposit" : "it"
         switch outcome(for: booking, at: now) {
-        case .fullRefund: return "You're still in your free hour, so you'll get all \(refund) back."
-        case .partialRefund: return "Your free hour has passed, so you'll get half back: \(refund)."
+        case .fullRefund: return "You're still in your free hour, so you'll get all of \(what) back: \(refund)."
+        case .partialRefund: return "Your free hour has passed, so you'll get half of \(what) back: \(refund)."
         case .notAllowed: return "It starts in less than 2 days, so it can't be cancelled."
         }
     }
