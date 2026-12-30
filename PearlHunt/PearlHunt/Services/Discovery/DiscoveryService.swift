@@ -41,8 +41,9 @@ struct DiscoveryService {
         var slots = snapshot.documents.compactMap { try? $0.data(as: ListingSlot.self) }
         let savedIds = Set(snapshot.documents.map(\.documentID))
         let missing = ExplorerCatalog.make().slots.filter { !savedIds.contains($0.id ?? "") }
-        if !missing.isEmpty {
-            try await writeCatalog(ExplorerCatalog.Bundle(listings: [], slots: missing))
+        // Best effort: if another phone wrote the same sessions first, the security rules refuse
+        // the overwrite, and Discover should still load.
+        if !missing.isEmpty, (try? await writeCatalog(ExplorerCatalog.Bundle(listings: [], slots: missing))) != nil {
             slots += missing
         }
         return slots.sorted { $0.startDate < $1.startDate }

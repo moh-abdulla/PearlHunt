@@ -1,0 +1,548 @@
+rules_version = '2';
+
+// PearlHunt — complete Firestore Security Rules (all features).
+//
+// HOW TO PUBLISH
+// Firebase console → Firestore Database → Rules → select everything → paste this whole file
+// → Publish. It REPLACES the old rules, including the catch-all
+//   match /{document=**} { allow read, write: if request.auth != null; }
+// which let any signed-in user read, change or delete anything and make themselves an admin.
+//
+// Collections and who may do what:
+//   users/{uid}                          F5  profile; nobody can make themselves admin or approve themselves
+//     savedActivities/{listingId}        F1  owner only
+//     notifications/{id}                 F5  owner reads; anyone signed in can send one (group invites, …)
+//   listings/{id}                        F2  provider writes own; only admins approve / reject
+//   timeSlots/{id}                       F2  provider writes own; bookings only change the counts (F3)
+//   bookings/{id}                        F3  explorer books for themselves; the activity's provider checks in
+//   bookingRequests/{id}                 F2  explorer asks; the activity's provider accepts / declines
+//   reports/{id}                         F1/F6 shared moderation queue; admins read and close
+//   reviews/…, reviewReports/…           F7  (same rules as firebase/firestore.reviews.rules)
+//   hobbyEntries, badges, userBadges     F4  (same rules as firebase/firestore.booking-hobbylog.rules)
+//   friendships/{pairId}                 F8  only the two people in it
+//   communityPosts/{id} (+likes, comments, reports)  F8  author edits own; likes/reports one per user
+//   conversations/{id} (+messages)       F6  members only
+//   dataRequests/{id}                    F5  owner creates; admins read
+//
+// Sample data the app writes by itself is still allowed:
+//   • `catalog_*` listings and sessions (Discover catalog, F1) can be written by anyone signed in.
+//   • A provider's first-launch sample data (F2): ids starting with "<providerUid>_".
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ───────────────────────────── helpers
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function me() {
+      return request.auth.uid;
+    }
+
+    function role() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
+    }
+
+    function isAdmin() {
+      return signedIn() && role() == 'admin';
+    }
+
+    function isProvider() {
+      return signedIn() && role() == 'provider';
+    }
+
+    // Providers still waiting for (or refused) approval can't publish anything.
+    // Older accounts without a providerStatus count as approved, like in the app (AppUser.swift).
+    function isApprovedProvider() {
+      let user = get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+      return signedIn() && user.role == 'provider'
+        && (!('providerStatus' in user) || user.providerStatus == 'approved');
+    }
+
+    function changed() {
+      return request.resource.data.diff(resource.data).affectedKeys();
+    }
+
+    function changedOnly(keys) {
+      return changed().hasOnly(keys);
+    }
+
+    function unchanged(key) {
+      return !(key in changed());
+    }
+
+    // The provider who owns a listing.
+    function ownsListing(listingId) {
+      return get(/databases/$(database)/documents/listings/$(listingId)).data.providerId == me();
+    }
+
+    // Same, but also sees a listing written in the same batch (the first-launch sample data
+    // writes listings and their sessions together).
+    function ownsListingAfter(listingId) {
+      return getAfter(/databases/$(database)/documents/listings/$(listingId)).data.providerId == me();
+    }
+
+    // First-launch sample data for a provider (ProviderSampleData.swift) uses ids "<uid>_…".
+    function isOwnSampleId(id) {
+      return id.matches(request.auth.uid + '_.*');
+    }
+
+    function isCatalogId(id) {
+      return id.matches('catalog_.*');
+    }
+
+    // the badges the hobby log can give out by itself (F4)
+    function hobbyBadge(badgeId) {
+      return badgeId in ['first-pearl', 'five-pearls', 'ten-pearls', 'explorer', 'voyager', 'on-a-roll', 'been-there'];
+    }
+
+    // ───────────────────────────── users (F5)
+
+    match /users/{uid} {
+      // Profiles are needed by friend search, chat contacts and provider pages.
+      allow read: if signedIn();
+
+      // Sign-up: your own profile only. You can't sign up as an admin, and a new provider
+      // always starts as "pending" until an admin approves them.
+      allow create: if signedIn() && uid == me()
+        && request.resource.data.role in ['explorer', 'provider', 'host']
+        && (request.resource.data.role != 'provider' || request.resource.data.providerStatus == 'pending')
+        && !('adminNote' in request.resource.data);
+
+      // Editing your own profile, preferences and block list. Your role can't change, and the
+      // approval fields can only go back to "pending" (resubmitting an application).
+      allow update: if signedIn() && uid == me()
+        && unchanged('role')
+        && (unchanged('providerStatus') || request.resource.data.providerStatus == 'pending')
+        && (unchanged('adminNote') || !('adminNote' in request.resource.data));
+
+      allow delete: if signedIn() && uid == me();
+
+      // Admins (F9) approve / reject providers and manage accounts.
+      allow update, delete: if isAdmin();
+
+      match /savedActivities/{listingId} {
+        allow read, write: if signedIn() && uid == me();
+      }
+
+      match /notifications/{notificationId} {
+        allow read, delete: if signedIn() && uid == me();
+        allow update: if signedIn() && uid == me() && changedOnly(['read']);
+        // Other people's actions send you notifications (group invites, event chats, …).
+        allow create: if signedIn()
+          && request.resource.data.keys().hasOnly(['kind', 'title', 'body', 'createdAt', 'read'])
+          && request.resource.data.read == false
+          && request.resource.data.title is string
+          && request.resource.data.title.size() <= 200;
+      }
+    }
+
+    // ───────────────────────────── listings (F2, read by F1)
+
+    match /listings/{listingId} {
+      allow read: if signedIn();
+
+      // A provider creates their own listing, which waits for an admin ("pending").
+      allow create: if isApprovedProvider()
+        && request.resource.data.providerId == me()
+        && request.resource.data.status == 'pending';
+
+      // First-launch sample listings (approved / pending / rejected examples).
+      allow create: if isApprovedProvider()
+        && request.resource.data.providerId == me()
+        && listingId in [me() + '_pottery-for-beginners', me() + '_glaze-paint-night', me() + '_kids-clay-camp'];
+
+      // The provider edits their own listing. They can't approve it themselves or clear the
+      // admin's note: the status stays the same, goes back to "pending" (resubmit / re-check)
+      // or to "archived". An approved listing that keeps its status can't change title, price or photos.
+      allow update: if isProvider()
+        && resource.data.providerId == me()
+        && unchanged('providerId')
+        && unchanged('adminNote')
+        && unchanged('reviewedAt')
+        && (unchanged('status') || request.resource.data.status in ['pending', 'archived'])
+        && (request.resource.data.status != 'approved'
+            || (unchanged('title') && unchanged('pricePerPerson') && unchanged('photoURLs')));
+
+      allow delete: if isProvider() && resource.data.providerId == me();
+
+      // The Discover sample catalog (ExplorerCatalog.swift) is written by the app itself.
+      allow create, update: if signedIn()
+        && isCatalogId(listingId)
+        && request.resource.data.providerId.matches('catalog_.*')
+        && (resource == null || resource.data.providerId == request.resource.data.providerId);
+
+      // Admins approve, reject and add notes (F9).
+      allow create, update, delete: if isAdmin();
+    }
+
+    // ───────────────────────────── time slots (F2, booked by F3)
+
+    match /timeSlots/{slotId} {
+      allow read: if signedIn();
+
+      // Providers manage the sessions of their own listings.
+      allow create: if isProvider()
+        && request.resource.data.providerId == me()
+        && ownsListingAfter(request.resource.data.activityId);
+      allow update, delete: if isProvider() && resource.data.providerId == me();
+
+      // The Discover sample catalog writes its own sessions (with stable ids).
+      allow create: if signedIn()
+        && isCatalogId(slotId)
+        && request.resource.data.providerId.matches('catalog_.*')
+        && request.resource.data.bookedCount >= 0
+        && request.resource.data.bookedCount <= request.resource.data.capacity;
+
+      // Booking, cancelling, the waitlist and rescheduling only change the two counts,
+      // and can never book more people than the session holds.
+      allow update: if signedIn()
+        && changedOnly(['bookedCount', 'waitlistCount'])
+        && request.resource.data.bookedCount >= 0
+        && request.resource.data.bookedCount <= resource.data.capacity
+        && request.resource.data.waitlistCount >= 0;
+
+      allow create, update, delete: if isAdmin();
+    }
+
+    // ───────────────────────────── bookings (F3)
+
+    match /bookings/{bookingId} {
+      // Providers list attendees, and waitlist places are worked out from who else is waiting.
+      allow read: if signedIn();
+
+      // Explorers can only book or join a waitlist for themselves.
+      allow create: if signedIn()
+        && request.resource.data.userId == me()
+        && request.resource.data.status in ['confirmed', 'waitlisted'];
+
+      // The provider accepts a booking request for their own activity (SlotService.acceptRequest).
+      allow create: if isProvider() && ownsListing(request.resource.data.activityId);
+
+      // First-launch sample bookings from made-up explorers (ProviderSampleData.swift).
+      allow create: if isProvider()
+        && isOwnSampleId(bookingId)
+        && request.resource.data.userId.matches('sample-explorer-.*');
+
+      // The explorer changes their own booking (cancel, reschedule, answer a moved session),
+      // but can't give it to someone else or mark themselves as attended.
+      allow update: if signedIn()
+        && resource.data.userId == me()
+        && unchanged('userId')
+        && (unchanged('status') || request.resource.data.status in ['confirmed', 'cancelled']);
+
+      // When someone cancels, their app confirms the next people on the waitlist,
+      // so anyone signed in may turn a waitlisted booking into a confirmed one, and change nothing else.
+      allow update: if signedIn()
+        && resource.data.status == 'waitlisted'
+        && request.resource.data.status == 'confirmed'
+        && changedOnly(['status', 'confirmedAt', 'promotedFromWaitlist', 'waitlistPosition',
+                        'paymentMethod', 'paymentStatus', 'paidAt']);
+
+      // The activity's provider checks people in and moves sessions.
+      allow update: if isProvider()
+        && ownsListing(resource.data.activityId)
+        && unchanged('userId');
+
+      // Leaving the waitlist deletes the waitlisted booking.
+      allow delete: if signedIn()
+        && resource.data.userId == me()
+        && resource.data.status == 'waitlisted';
+
+      allow create, update, delete: if isAdmin();
+    }
+
+    // ───────────────────────────── booking requests (F2)
+
+    match /bookingRequests/{requestId} {
+      allow read: if signedIn();
+
+      allow create: if signedIn()
+        && request.resource.data.userId == me()
+        && request.resource.data.status == 'pending';
+
+      // First-launch sample request (ProviderSampleData.swift).
+      allow create: if isProvider()
+        && isOwnSampleId(requestId)
+        && request.resource.data.userId.matches('sample-explorer-.*');
+
+      // The activity's provider accepts or declines.
+      allow update: if isProvider()
+        && ownsListing(resource.data.activityId)
+        && changedOnly(['status']);
+
+      allow delete: if signedIn() && resource.data.userId == me();
+      allow update, delete: if isAdmin();
+    }
+
+    // ───────────────────────────── reports: shared moderation queue (F1 listings, F6 messages)
+
+    match /reports/{reportId} {
+      allow create: if signedIn()
+        && request.resource.data.reporterId == me()
+        && request.resource.data.status == 'open';
+      allow read: if isAdmin() || (signedIn() && resource.data.reporterId == me());
+      allow update, delete: if isAdmin();
+    }
+
+    // ───────────────────────────── reviews (F7) — same as firebase/firestore.reviews.rules
+
+    match /reviews/{listingID}/entries/{authorID} {
+
+      // +1 when the reporter's report becomes active, −1 when they cancel it.
+      function reportMatches(targetKey, before, after) {
+        let report = getAfter(/databases/$(database)/documents/reviewReports/$(listingID)/entries/$(targetKey + '-' + request.auth.uid));
+        return report != null
+          && report.data.reporterID == request.auth.uid
+          && ((after == before + 1 && before < 3 && report.data.state == 'active')
+              || (after == before - 1 && before > 0 && report.data.state == 'cancelled'));
+      }
+
+      allow read: if signedIn();
+
+      // Explorers / providers write one review per activity, never for their own activity.
+      allow create: if signedIn()
+        && authorID == request.auth.uid
+        && role() in ['explorer', 'provider']
+        && request.resource.data.authorID == request.auth.uid
+        && request.resource.data.listingID == listingID
+        && get(/databases/$(database)/documents/listings/$(listingID)).data.providerId != request.auth.uid
+        && request.resource.data.rating is number
+        && request.resource.data.rating >= 0.5 && request.resource.data.rating <= 5
+        && request.resource.data.comment is string
+        && request.resource.data.comment.size() > 0 && request.resource.data.comment.size() <= 500
+        && request.resource.data.activeReviewReportCount == 0
+        && request.resource.data.activeReplyReportCount == 0
+        && request.resource.data.commentRemoved == false
+        && request.resource.data.ratingRemoved == false
+        && request.resource.data.isDeleted == false
+        && !('reply' in request.resource.data)
+        // A review that was deleted may be written again; a live one may not.
+        && (resource == null || resource.data.isDeleted == true);
+
+      allow update: if signedIn() && (
+
+        // The author edits or deletes their own visible review.
+        (authorID == request.auth.uid
+          && resource.data.isDeleted == false
+          && resource.data.commentRemoved == false
+          && resource.data.ratingRemoved == false
+          && resource.data.activeReviewReportCount < 3
+          && changed().hasOnly(['rating', 'comment', 'editedAt', 'photoURL', 'isDeleted'])
+          && request.resource.data.rating >= 0.5 && request.resource.data.rating <= 5
+          && request.resource.data.comment.size() > 0 && request.resource.data.comment.size() <= 500)
+
+        // The provider who owns the activity posts, edits or deletes their reply.
+        || (get(/databases/$(database)/documents/listings/$(listingID)).data.providerId == request.auth.uid
+          && role() == 'provider'
+          && resource.data.isDeleted == false
+          && changed().hasOnly(['reply', 'activeReplyReportCount'])
+          && (!('reply' in request.resource.data)
+              || (request.resource.data.reply.authorID == request.auth.uid
+                  && request.resource.data.reply.isRemoved == false))
+          && (!('activeReplyReportCount' in changed()) || request.resource.data.activeReplyReportCount == 0))
+
+        // Reporting: the counter moves by exactly 1, together with the reporter's own report document.
+        || (changed().hasOnly(['activeReviewReportCount'])
+          && authorID != request.auth.uid
+          && reportMatches('review-' + resource.data.id, resource.data.activeReviewReportCount,
+                           request.resource.data.activeReviewReportCount))
+        || ('reply' in resource.data
+          && changed().hasOnly(['activeReplyReportCount'])
+          && resource.data.reply.authorID != request.auth.uid
+          && reportMatches('reply-' + resource.data.reply.id, resource.data.activeReplyReportCount,
+                           request.resource.data.activeReplyReportCount))
+
+        // Admin decisions (ReviewsFirestoreService.moderate).
+        || (isAdmin()
+          && changed().hasOnly(['commentRemoved', 'ratingRemoved', 'reply',
+                                'activeReviewReportCount', 'activeReplyReportCount',
+                                'moderatedBy', 'moderatedAt'])
+          && request.resource.data.moderatedBy == request.auth.uid)
+      );
+
+      allow delete: if false;   // reviews are soft-deleted with isDeleted
+    }
+
+    match /reviewReports/{listingID}/entries/{reportID} {
+      allow read: if signedIn() && (resource.data.reporterID == request.auth.uid || isAdmin());
+
+      allow create, update: if signedIn()
+        && role() in ['explorer', 'provider']
+        && reportID.matches('(review|reply)-.*-' + request.auth.uid)
+        && request.resource.data.reporterID == request.auth.uid
+        && request.resource.data.state == 'active'
+        && (resource == null || resource.data.state == 'cancelled');
+
+      allow update: if signedIn()
+        && resource.data.reporterID == request.auth.uid
+        && resource.data.state == 'active'
+        && changed().hasOnly(['state'])
+        && request.resource.data.state == 'cancelled';
+
+      allow update: if isAdmin()
+        && resource.data.state == 'active'
+        && changed().hasOnly(['state', 'decidedBy', 'decidedAt'])
+        && request.resource.data.state in ['dismissed', 'upheld']
+        && request.resource.data.decidedBy == request.auth.uid;
+
+      allow delete: if false;
+    }
+
+    // ───────────────────────────── hobby log and badges (F4) — same as firebase/firestore.booking-hobbylog.rules
+
+    match /hobbyEntries/{entryId} {
+      // your own entries, plus anyone's that aren't set to "Only me" (friends-only is checked by the feed, F8)
+      allow read: if signedIn()
+        && (resource.data.userId == me() || resource.data.visibility != 'onlyMe');
+      allow create: if signedIn() && request.resource.data.userId == me();
+      allow update: if signedIn()
+        && resource.data.userId == me()
+        && request.resource.data.userId == resource.data.userId;
+      allow delete: if signedIn() && resource.data.userId == me();
+    }
+
+    match /badges/{badgeId} {
+      allow read: if signedIn();
+      // the hobby log adds its own badges to the catalog the first time someone earns one
+      allow create: if signedIn() && hobbyBadge(badgeId) && request.resource.data.source == 'hobbyLog';
+      allow create, update, delete: if isAdmin();
+    }
+
+    match /userBadges/{awardId} {
+      allow read: if signedIn() && (resource.data.userId == me() || isAdmin());
+      // the hobby log can only give the signed-in user one of its own badges, once
+      allow create: if signedIn()
+        && awardId == me() + '_' + request.resource.data.badgeId
+        && request.resource.data.userId == me()
+        && hobbyBadge(request.resource.data.badgeId)
+        && request.resource.data.awardedBy == 'hobbyLog'
+        && request.resource.data.isActive == true;
+      allow create, update, delete: if isAdmin();
+    }
+
+    // ───────────────────────────── friends (F8)
+
+    match /friendships/{pairId} {
+      // Only the two people in a friendship (a missing document can be checked before sending a request).
+      allow read: if signedIn() && (resource == null || me() in resource.data.memberIDs);
+
+      // Sending a request, or blocking someone you had no friendship with yet.
+      allow create: if signedIn()
+        && request.resource.data.senderID == me()
+        && me() in request.resource.data.memberIDs
+        && request.resource.data.memberIDs.size() == 2
+        && (request.resource.data.status == 'pending'
+            || (request.resource.data.status == 'blocked' && request.resource.data.blockedBy == me()));
+
+      // Accepting, declining, blocking and unblocking: only the two people, and they stay the same two.
+      allow update: if signedIn()
+        && me() in resource.data.memberIDs
+        && unchanged('memberIDs');
+
+      allow delete: if signedIn() && me() in resource.data.memberIDs;
+      allow delete: if isAdmin();
+    }
+
+    // ───────────────────────────── feed posts (F8)
+
+    match /communityPosts/{postId} {
+      // "Friends only" posts are filtered in the app (see the note at the end).
+      allow read: if signedIn();
+
+      allow create: if signedIn() && request.resource.data.authorID == me();
+      allow update: if signedIn() && resource.data.authorID == me() && unchanged('authorID');
+      allow delete: if signedIn() && resource.data.authorID == me();
+      allow update, delete: if isAdmin();
+
+      // One like per person: the document id is the liker's uid.
+      match /likes/{uid} {
+        allow read: if signedIn();
+        allow create, delete: if signedIn() && uid == me();
+      }
+
+      // One report per person; the count is read with an aggregate query.
+      match /reports/{uid} {
+        allow read: if signedIn();
+        allow create, delete: if signedIn() && uid == me();
+      }
+
+      match /comments/{commentId} {
+        allow read: if signedIn();
+        allow create: if signedIn() && request.resource.data.authorID == me();
+        // Editing and (soft) deleting your own comment.
+        allow update: if signedIn() && resource.data.authorID == me() && unchanged('authorID');
+        allow update, delete: if isAdmin();
+
+        match /likes/{uid} {
+          allow read: if signedIn();
+          allow create, delete: if signedIn() && uid == me();
+        }
+
+        match /reports/{uid} {
+          allow read: if signedIn();
+          allow create, delete: if signedIn() && uid == me();
+        }
+      }
+    }
+
+    // ───────────────────────────── messages (F6)
+
+    match /conversations/{conversationId} {
+      function isMember() {
+        return me() in get(/databases/$(database)/documents/conversations/$(conversationId)).data.memberIds;
+      }
+
+      // Members only (a missing chat can be checked before it's created).
+      allow read: if signedIn() && (resource == null || me() in resource.data.memberIds);
+
+      // You start a chat you're in.
+      allow create: if signedIn()
+        && request.resource.data.createdBy == me()
+        && me() in request.resource.data.memberIds;
+
+      // Members send messages (last message + unread counts), mute, rename, add or remove people, leave.
+      allow update: if signedIn() && me() in resource.data.memberIds;
+
+      // Joining an event's group chat (F10): you can only add yourself.
+      allow update: if signedIn()
+        && resource.data.kind == 'event'
+        && changedOnly(['memberIds', 'memberNames', 'unread'])
+        && request.resource.data.memberIds.toSet() == resource.data.memberIds.toSet().union([me()].toSet());
+
+      allow delete: if isAdmin();
+
+      match /messages/{messageId} {
+        allow read: if signedIn() && isMember();
+        allow create: if signedIn() && isMember() && request.resource.data.senderId == me();
+        // "Delete for everyone" on your own message.
+        allow update: if signedIn() && isMember() && resource.data.senderId == me() && unchanged('senderId');
+        allow delete: if isAdmin();
+      }
+    }
+
+    // ───────────────────────────── data download requests (F5)
+
+    match /dataRequests/{requestId} {
+      allow create: if signedIn()
+        && request.resource.data.uid == me()
+        && request.resource.data.status == 'pending';
+      allow read: if isAdmin() || (signedIn() && resource.data.uid == me());
+      allow update, delete: if isAdmin();
+    }
+
+    // Anything not listed above (e.g. the old F15 `waitlist` collection) is admins only.
+    match /{document=**} {
+      allow read, write: if isAdmin();
+    }
+  }
+}
+
+// Known limits (would need a Cloud Function / server, not possible in rules alone):
+// • "Friends only" posts and hobby entries are readable by any signed-in user straight from
+//   Firestore; the app hides them. Friendship ids are base64, which rules can't compute.
+// • The sample catalog (`catalog_*` listings and sessions) can be rewritten by any signed-in user,
+//   because every explorer's app writes it.
+// • Attendance before reviewing is checked in the app (rules can't search bookings).
