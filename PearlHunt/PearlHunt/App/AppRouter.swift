@@ -15,7 +15,7 @@ struct AppRouter: View {
         guard let user = Auth.auth().currentUser, !user.isEmailVerified else { return false }
         #if DEBUG
         // Test accounts (debug builds only) use made-up emails, so they skip verification.
-        if DevTestAccounts.isTestEmail(user.email) { return false }
+        if DevTestAccounts.isTestEmail(user.email) || DevTestAccounts.isDemoEmail(user.email) { return false }
         #endif
         return true
     }

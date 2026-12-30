@@ -16,5 +16,14 @@ enum DevTestAccounts {
     static func isTestEmail(_ email: String?) -> Bool {
         email?.hasSuffix("@\(domain)") ?? false
     }
+
+    /// Demo accounts for the presentation (sara.explorer.demo@pearlhunt.dev, …) also have made-up
+    /// emails, so they skip email verification too. Unlike test accounts they still go through
+    /// provider approval, so the pending and rejected provider demos show those screens.
+    static let demoDomain = "pearlhunt.dev"
+
+    static func isDemoEmail(_ email: String?) -> Bool {
+        email?.hasSuffix("@\(demoDomain)") ?? false
+    }
 }
 #endif
