@@ -1,6 +1,7 @@
 import Foundation
 import CoreLocation
 import Observation
+import FirebaseFirestore
 
 /// Shared state for the Explorer's Discover and Map tabs: approved listings (published by
 /// providers in F2), their upcoming sessions, and the activities the explorer saved.
@@ -24,6 +25,23 @@ final class DiscoveryStore {
     private var uid: String?
     private let service = DiscoveryService()
 
+    /// Where sessions and ratings come from. `stats`: the `listingStats` documents kept by Cloud
+    /// Functions (~1 read per listing). `legacy`: every session and review, used until the
+    /// functions are deployed. `unknown` until the server has answered once.
+    private enum Source { case unknown, stats, legacy }
+    @ObservationIgnored private var source = Source.unknown
+    @ObservationIgnored private var stats: [String: ListingStats] = [:]
+    @ObservationIgnored nonisolated(unsafe) private var statsListener: ListenerRegistration?
+
+    /// Live sessions for the next three weeks, legacy source only (see `startListeningToSlots`).
+    @ObservationIgnored nonisolated(unsafe) private var slotsListener: ListenerRegistration?
+    @ObservationIgnored private var didTopUpSlots = false
+
+    deinit {
+        statsListener?.remove()
+        slotsListener?.remove()
+    }
+
     // MARK: Loading
 
     func load(for user: AppUser?) async {
@@ -32,13 +50,12 @@ final class DiscoveryStore {
         do {
             // Listings first: on the very first load this also writes the sample catalog and its sessions.
             listings = Self.removingDuplicates(try await service.fetchApprovedListings())
-            slots = try await service.fetchUpcomingSlots()
-            slotsLoadedAt = .now
+            await loadSessions()
             if let uid {
                 savedIds = (try? await service.fetchSavedIds(uid: uid)) ?? savedIds
             }
             phase = .loaded
-            await applyLiveRatings()
+            if source == .legacy { await applyLiveRatings() }
         } catch {
             if listings.isEmpty { phase = .failed }
         }
@@ -107,17 +124,120 @@ final class DiscoveryStore {
             .reduce(into: [:]) { $0[$1.activityId, default: 0] += $1.bookedCount }
     }
 
-    /// Reloads sessions so "Popular this week" and spots left include the newest bookings.
-    /// At most once a minute, so going back and forth to Discover doesn't re-read every session.
-    func refreshSlots() async {
-        guard Date.now.timeIntervalSince(slotsLoadedAt) > 60 else { return }
-        if let latest = try? await service.fetchUpcomingSlots() {
-            slots = latest
-            slotsLoadedAt = .now
+    /// Sessions and ratings from `listingStats` when the Cloud Functions are deployed, otherwise
+    /// from every session and review (`legacy`). The stats listener is started once and stays live.
+    private func loadSessions() async {
+        switch source {
+        case .stats:
+            applyStats()   // listings were just reloaded; put the live numbers back on them
+            return
+        case .legacy:
+            await startListeningToSlots()
+            return
+        case .unknown:
+            break
+        }
+        guard statsListener == nil else { return }
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            var loading: CheckedContinuation<Void, Never>? = continuation
+            statsListener = service.listenToListingStats(
+                onChange: { [weak self] latest, isFromCache in
+                    MainActor.assumeIsolated {
+                        guard let self else { return }
+                        if latest.isEmpty {
+                            // Nothing cached: let Discover show, and wait for the server.
+                            // The server has no stats: the functions aren't deployed yet.
+                            if !isFromCache { self.useLegacySource(whileLoading: loading != nil) }
+                        } else {
+                            self.source = .stats
+                            self.stats = latest
+                            self.applyStats()
+                            if !isFromCache && !self.didTopUpSlots {
+                                self.didTopUpSlots = true
+                                Task { await self.service.topUpCatalogSlots(stats: latest) }
+                            }
+                        }
+                        loading?.resume()
+                        loading = nil
+                    }
+                },
+                onError: { [weak self] in
+                    MainActor.assumeIsolated {
+                        // Most likely the `listingStats` rule isn't published yet.
+                        self?.useLegacySource(whileLoading: loading != nil)
+                        loading?.resume()
+                        loading = nil
+                    }
+                }
+            )
+        }
+        if source == .legacy { await startListeningToSlots() }
+    }
+
+    /// Switches to reading every session and review. While `load` is waiting it carries on with
+    /// the legacy source itself; otherwise (the server answered later) it's started here.
+    private func useLegacySource(whileLoading: Bool) {
+        guard source != .legacy else { return }
+        source = .legacy
+        statsListener?.remove()
+        statsListener = nil
+        if !whileLoading {
+            Task {
+                await startListeningToSlots()
+                await applyLiveRatings()
+            }
         }
     }
 
-    @ObservationIgnored private var slotsLoadedAt = Date.distantPast
+    /// Puts the stats' ratings on the listings and turns their sessions into `slots`.
+    private func applyStats() {
+        var latest: [ListingSlot] = []
+        for index in listings.indices {
+            guard let id = listings[index].id, let entry = stats[id] else { continue }
+            if let rating = entry.rating { listings[index].apply(rating) }
+            for session in entry.sessions ?? [] where session.start > .now {
+                latest.append(ListingSlot(
+                    id: session.id, activityId: id, activityTitle: listings[index].title,
+                    providerId: listings[index].providerId, startDate: session.start, endDate: session.end,
+                    capacity: session.capacity, bookedCount: session.booked, waitlistCount: session.waitlist
+                ))
+            }
+        }
+        slots = latest.sorted { $0.startDate < $1.startDate }
+    }
+
+    /// Keeps `slots` live, so "Popular this week" and spots left follow new bookings (F3) without
+    /// re-reading every session on each visit or pull-to-refresh. Started once; returns after the
+    /// first snapshot so Discover's sections are ready when it shows.
+    private func startListeningToSlots() async {
+        guard slotsListener == nil else { return }
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            var firstSnapshot: CheckedContinuation<Void, Never>? = continuation
+            slotsListener = service.listenToUpcomingSlots(
+                onChange: { [weak self] latest, isFromCache in
+                    MainActor.assumeIsolated {
+                        guard let self else { return }
+                        self.slots = latest
+                        // Only a server snapshot shows which sample sessions are really missing.
+                        if !isFromCache && !self.didTopUpSlots {
+                            self.didTopUpSlots = true
+                            Task { await self.service.topUpCatalogSlots(existing: latest) }
+                        }
+                        firstSnapshot?.resume()
+                        firstSnapshot = nil
+                    }
+                },
+                onError: { [weak self] in
+                    MainActor.assumeIsolated {
+                        // The listener stops after an error; the next load starts a new one.
+                        self?.slotsListener = nil
+                        firstSnapshot?.resume()
+                        firstSnapshot = nil
+                    }
+                }
+            )
+        }
+    }
 
     /// "Featured today": one of the five best-rated activities that has a photo, changing each day.
     var featured: Listing? {
