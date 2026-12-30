@@ -55,7 +55,10 @@ struct MyBookingsView: View {
                         }
 
                         if viewModel.selectedTab == .upcoming {
-                            MessageBanner(text: CancellationPolicy.summaryText, style: .info)
+                            CancellationPolicyView(steps: CancellationPolicy.generalSteps,
+                                                   title: "Cancellation policy",
+                                                   note: CancellationPolicy.generalNote)
+                                .phCard()
                         }
                         if viewModel.selectedTab == .waitlist {
                             MessageBanner(text: "If someone cancels, the first person in line whose group fits gets the spot. Your booking is then confirmed automatically and you pay at the venue.", style: .info)

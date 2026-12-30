@@ -68,12 +68,6 @@ struct BookingSummaryView: View {
                     Text(viewModel.totalText).font(.phTitle2).foregroundStyle(Color.phBrand)
                 }
 
-                MessageBanner(text: CancellationPolicy.summaryText, style: .info)
-
-                if !viewModel.isWaitlist, let notice = viewModel.cancellationNotice {
-                    MessageBanner(text: notice)
-                }
-
                 if let error = viewModel.errorMessage {
                     MessageBanner(text: error)
                 }
@@ -83,17 +77,21 @@ struct BookingSummaryView: View {
         .phScreenBackground()
         .navigationTitle(viewModel.isWaitlist ? "Join the waitlist" : "Booking summary")
         .navigationBarTitleDisplayMode(.inline)
+        // the cancellation policy sits above the button, so it's always on screen before booking
         .safeAreaInset(edge: .bottom) {
-            PHButton(buttonTitle, isLoading: viewModel.isBooking) {
-                if viewModel.isWaitlist {
-                    askToJoinWaitlist = true
-                } else if viewModel.paymentMethod == .cardSimulated {
-                    showCardPayment = true
-                } else {
-                    askToConfirm = true
+            VStack(spacing: PHSpacing.s) {
+                BookingPolicyBar(viewModel: viewModel)
+                PHButton(buttonTitle, isLoading: viewModel.isBooking) {
+                    if viewModel.isWaitlist {
+                        askToJoinWaitlist = true
+                    } else if viewModel.paymentMethod == .cardSimulated {
+                        showCardPayment = true
+                    } else {
+                        askToConfirm = true
+                    }
                 }
+                .disabled(viewModel.selectedSlot == nil)
             }
-            .disabled(viewModel.selectedSlot == nil)
             .padding(.horizontal, PHSpacing.l)
             .padding(.top, PHSpacing.s)
             .background(.bar)
@@ -133,6 +131,23 @@ struct BookingSummaryView: View {
     private var buttonTitle: String {
         if viewModel.isWaitlist { return "Join waitlist" }
         return viewModel.paymentMethod == .cardSimulated ? "Continue to payment" : "Confirm booking"
+    }
+}
+
+// the policy for the picked time, with the real dates if they book now.
+// on the waitlist the free hour starts when they get a spot, so the general policy is shown
+struct BookingPolicyBar: View {
+    let viewModel: BookingFlowViewModel
+
+    var body: some View {
+        if viewModel.isWaitlist {
+            CancellationPolicyView(steps: CancellationPolicy.generalSteps,
+                                   title: "If you get a spot and cancel",
+                                   note: CancellationPolicy.noShowNote)
+        } else if let slot = viewModel.selectedSlot {
+            CancellationPolicyView(steps: CancellationPolicy.steps(start: slot.startDate, confirmedAt: .now),
+                                   note: CancellationPolicy.noShowNote)
+        }
     }
 }
 

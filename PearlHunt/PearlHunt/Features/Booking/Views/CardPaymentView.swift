@@ -46,8 +46,11 @@ struct CardPaymentView: View {
         .onChange(of: viewModel.cardExpiry) { viewModel.formatExpiry() }
         .onChange(of: viewModel.cardCVV) { viewModel.formatCVV() }
         .safeAreaInset(edge: .bottom) {
-            PHButton("Pay \(viewModel.totalText)", isLoading: viewModel.isBooking) {
-                if viewModel.validateCard() { askToConfirm = true }
+            VStack(spacing: PHSpacing.s) {
+                BookingPolicyBar(viewModel: viewModel)
+                PHButton("Pay \(viewModel.totalText)", isLoading: viewModel.isBooking) {
+                    if viewModel.validateCard() { askToConfirm = true }
+                }
             }
             .padding(.horizontal, PHSpacing.l)
             .padding(.top, PHSpacing.s)

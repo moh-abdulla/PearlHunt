@@ -106,16 +106,12 @@ struct BookingReceiptView: View {
     }
 
     private var policy: some View {
-        VStack(alignment: .leading, spacing: PHSpacing.xs) {
-            Text("Cancellation policy").phOverline()
-            ForEach(CancellationPolicy.lines(for: booking), id: \.self) { line in
-                Label(line, systemImage: "clock")
-                    .font(.phFootnote)
-                    .foregroundStyle(Color.phInk2)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .phCard()
+        CancellationPolicyView(steps: CancellationPolicy.steps(for: booking),
+                               title: "Cancellation policy",
+                               note: booking.paymentMethod == .cardSimulated
+                                   ? CancellationPolicy.noShowNote
+                                   : "You chose pay at venue, so there's nothing to refund.")
+            .phCard()
     }
 
     private var paymentText: String {

@@ -98,20 +98,6 @@ final class BookingFlowViewModel {
         }
     }
  
-    //before confirming
-    // warns before booking if the activity is too close to cancel later
-    var cancellationNotice: String? {
-        guard let start = selectedSlot?.startDate else { return nil }
-        let timeLeft = start.timeIntervalSinceNow
-        if timeLeft < CancellationPolicy.graceMinimumNotice {
-            return "This activity starts in less than 24 hours, so it can't be cancelled once booked."
-        }
-        if timeLeft < CancellationPolicy.cutoff {
-            return "This activity starts in less than 48 hours. You can cancel for free for 1 hour after booking, then not at all."
-        }
-        return nil
-    }
- 
     var confirmTitle: String {
         paymentMethod == .cardSimulated ? "Pay \(totalText)?" : "Confirm booking?"
     }
