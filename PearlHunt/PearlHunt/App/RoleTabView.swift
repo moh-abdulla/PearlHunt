@@ -21,13 +21,17 @@ struct ExplorerTabs: View {
     @State private var discoveryStore = DiscoveryStore()
     @State private var explorerLocation = ExplorerLocation()
 
+    /// The device's real width class; the TabView itself is told it's compact (see `phBottomTabBar`).
+    @Environment(\.horizontalSizeClass) private var sizeClass
+
     var body: some View {
         TabView {
-            Tab("Discover", systemImage: "safari") { DiscoveryHomeView().phAdaptiveWidth() }
-            Tab("Map", systemImage: "map") { ExplorerMapView() }
-            Tab("Feed", systemImage: "person.2") { SocialHomeView().phAdaptiveWidth() }   // Feed | Messages (F8 + F6)
-            Tab("Profile", systemImage: "person.crop.circle") { ProfileHomeView().phAdaptiveWidth() }   // includes Hobby Log
+            Tab("Discover", systemImage: "safari") { DiscoveryHomeView().phTabContent(sizeClass) }
+            Tab("Map", systemImage: "map") { ExplorerMapView().environment(\.horizontalSizeClass, sizeClass) }
+            Tab("Feed", systemImage: "person.2") { SocialHomeView().phTabContent(sizeClass) }   // Feed | Messages (F8 + F6)
+            Tab("Profile", systemImage: "person.crop.circle") { ProfileHomeView().phTabContent(sizeClass) }   // includes Hobby Log
         }
+        .phBottomTabBar()
         .tint(.phBrand)
         .environment(discoveryStore)
         .environment(explorerLocation)
@@ -51,13 +55,17 @@ struct ProviderTabs: View {
         case dashboard, calendar, reviews, account
     }
 
+    /// The device's real width class; the TabView itself is told it's compact (see `phBottomTabBar`).
+    @Environment(\.horizontalSizeClass) private var sizeClass
+
     var body: some View {
         TabView(selection: $selectedTab) {
-            Tab("Dashboard", systemImage: "square.grid.2x2", value: .dashboard) { ProviderListingsHomeView().phAdaptiveWidth() }
-            Tab("Calendar", systemImage: "calendar", value: .calendar) { EventCalendarView().phAdaptiveWidth() }
-            Tab("Reviews", systemImage: "star.bubble", value: .reviews) { ReviewsHomeView(viewModel: reviewsViewModel).phAdaptiveWidth() }
-            Tab("Account", systemImage: "person.crop.circle", value: .account) { ProfileHomeView().phAdaptiveWidth() }
+            Tab("Dashboard", systemImage: "square.grid.2x2", value: .dashboard) { ProviderListingsHomeView().phTabContent(sizeClass) }
+            Tab("Calendar", systemImage: "calendar", value: .calendar) { EventCalendarView().phTabContent(sizeClass) }
+            Tab("Reviews", systemImage: "star.bubble", value: .reviews) { ReviewsHomeView(viewModel: reviewsViewModel).phTabContent(sizeClass) }
+            Tab("Account", systemImage: "person.crop.circle", value: .account) { ProfileHomeView().phTabContent(sizeClass) }
         }
+        .phBottomTabBar()
         .tint(.phBrand)
         .environment(providerStore)
         // "See reviews & reply" on Manage listing (F2) opens that listing in the Reviews tab (F7).
@@ -86,28 +94,51 @@ struct ProviderTabs: View {
 }
 
 struct HostTabs: View {
+    /// The device's real width class; the TabView itself is told it's compact (see `phBottomTabBar`).
+    @Environment(\.horizontalSizeClass) private var sizeClass
+
     var body: some View {
         TabView {
-            Tab("Events", systemImage: "calendar.badge.plus") { CommunityEventsHomeView().phAdaptiveWidth() }
-            Tab("Feed", systemImage: "person.2") { SocialHomeView().phAdaptiveWidth() }   // Feed | Messages (F8 + F6)
-            Tab("Account", systemImage: "person.crop.circle") { ProfileHomeView().phAdaptiveWidth() }
+            Tab("Events", systemImage: "calendar.badge.plus") { CommunityEventsHomeView().phTabContent(sizeClass) }
+            Tab("Feed", systemImage: "person.2") { SocialHomeView().phTabContent(sizeClass) }   // Feed | Messages (F8 + F6)
+            Tab("Account", systemImage: "person.crop.circle") { ProfileHomeView().phTabContent(sizeClass) }
         }
+        .phBottomTabBar()
         .tint(.phBrand)
     }
 }
 
 struct AdminTabs: View {
+    /// The device's real width class; the TabView itself is told it's compact (see `phBottomTabBar`).
+    @Environment(\.horizontalSizeClass) private var sizeClass
+
     var body: some View {
         TabView {
-            Tab("Home", systemImage: "chart.bar") { AdminHomeView().phAdaptiveWidth() }
-            Tab("Listings", systemImage: "list.bullet.rectangle") { TabPlaceholder(title: "Listings", systemImage: "list.bullet.rectangle").phAdaptiveWidth() }
-            Tab("Reports", systemImage: "flag") { ReviewReportsAdminView().phAdaptiveWidth() }   // F7 reported reviews and replies
-            Tab("Users", systemImage: "person.3") { TabPlaceholder(title: "Users", systemImage: "person.3").phAdaptiveWidth() }
-            Tab("Log", systemImage: "clock.arrow.circlepath") { TabPlaceholder(title: "Log", systemImage: "clock.arrow.circlepath").phAdaptiveWidth() }
+            Tab("Home", systemImage: "chart.bar") { AdminHomeView().phTabContent(sizeClass) }
+            Tab("Listings", systemImage: "list.bullet.rectangle") { TabPlaceholder(title: "Listings", systemImage: "list.bullet.rectangle").phTabContent(sizeClass) }
+            Tab("Reports", systemImage: "flag") { ReviewReportsAdminView().phTabContent(sizeClass) }   // F7 reported reviews and replies
+            Tab("Users", systemImage: "person.3") { TabPlaceholder(title: "Users", systemImage: "person.3").phTabContent(sizeClass) }
+            Tab("Log", systemImage: "clock.arrow.circlepath") { TabPlaceholder(title: "Log", systemImage: "clock.arrow.circlepath").phTabContent(sizeClass) }
         }
+        .phBottomTabBar()
         .tint(.phBrand)
     }
 }
 
 #Preview("Explorer") { RoleTabView(role: .explorer).environment(SessionStore()) }
 #Preview("Admin") { RoleTabView(role: .admin).environment(SessionStore()) }
+
+extension View {
+    /// iPad shows a TabView's tabs at the top by default. Telling only the TabView that it's
+    /// compact width keeps Discover / Map / Feed / Profile at the bottom, like on iPhone.
+    /// Each tab's content gets the real width class back with `phTabContent`.
+    func phBottomTabBar() -> some View {
+        environment(\.horizontalSizeClass, .compact)
+    }
+
+    /// A tab's screen: the device's real width class again, and the iPad column (`phAdaptiveWidth`).
+    func phTabContent(_ sizeClass: UserInterfaceSizeClass?) -> some View {
+        phAdaptiveWidth()
+            .environment(\.horizontalSizeClass, sizeClass)
+    }
+}
