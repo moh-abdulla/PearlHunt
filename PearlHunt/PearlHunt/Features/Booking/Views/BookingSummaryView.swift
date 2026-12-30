@@ -118,12 +118,14 @@ struct BookingSummaryView: View {
         }
         .navigationDestination(isPresented: $showReceipt) {
             if let booking = viewModel.confirmedBooking {
-                BookingReceiptView(booking: booking, justBooked: true, onDone: viewModel.onFinish)
+                BookingReceiptView(booking: booking, justBooked: true,
+                                   finishTitle: viewModel.finishTitle, onDone: viewModel.onFinish)
             }
         }
         .navigationDestination(isPresented: $showWaitlisted) {
             if let booking = viewModel.waitlistedBooking {
-                WaitlistJoinedView(booking: booking, position: viewModel.waitlistPosition, onDone: viewModel.onFinish)
+                WaitlistJoinedView(booking: booking, position: viewModel.waitlistPosition,
+                                   finishTitle: viewModel.finishTitle, onDone: viewModel.onFinish)
             }
         }
     }

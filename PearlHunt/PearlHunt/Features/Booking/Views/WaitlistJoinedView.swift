@@ -4,6 +4,7 @@ import SwiftUI
 struct WaitlistJoinedView: View {
     let booking: Booking
     let position: Int
+    var finishTitle = "Back to activity"
     var onDone: () -> Void = {}
 
     var body: some View {
@@ -32,7 +33,7 @@ struct WaitlistJoinedView: View {
                     Label("If someone cancels, the first person in line whose group fits gets the spot.", systemImage: "person.2")
                     Label(confirmedText, systemImage: "checkmark.circle")
                     Label("Nothing is charged while you wait.", systemImage: "creditcard")
-                    Label("You can leave the waitlist any time from My bookings.", systemImage: "rectangle.portrait.and.arrow.right")
+                    Label("You'll find your place in line in My bookings, and can leave the waitlist from there any time.", systemImage: "rectangle.portrait.and.arrow.right")
                 }
                 .font(.phFootnote)
                 .foregroundStyle(Color.phInk2)
@@ -43,22 +44,12 @@ struct WaitlistJoinedView: View {
         }
         .phScreenBackground()
         .navigationBarBackButtonHidden(true)
-        .toolbar {
-            ToolbarItem(placement: .confirmationAction) {
-                Button("Done") { onDone() }
-            }
-        }
+        // one clear way out: back to where Book now was tapped
         .safeAreaInset(edge: .bottom) {
-            NavigationLink {
-                MyBookingsView()
-            } label: {
-                Text("View my bookings")
-                    .font(.phButton)
-                    .frame(maxWidth: .infinity, minHeight: 52)
-            }
-            .buttonStyle(PHButtonStyle(kind: .primary))
-            .padding(.horizontal, PHSpacing.l)
-            .padding(.top, PHSpacing.s)
+            PHButton(finishTitle) { onDone() }
+                .padding(.horizontal, PHSpacing.l)
+                .padding(.top, PHSpacing.s)
+                .background(.bar)
         }
     }
 

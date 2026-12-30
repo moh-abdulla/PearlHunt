@@ -4,6 +4,7 @@ import SwiftUI
 struct BookingReceiptView: View {
     let booking: Booking
     var justBooked = false
+    var finishTitle = "Back to activity"
     var onDone: () -> Void = {}
 
     var body: some View {
@@ -12,10 +13,11 @@ struct BookingReceiptView: View {
                 if justBooked {
                     header
                 }
-                receipt
+                // the policy goes above the receipt details, so it's on screen without scrolling
                 if booking.status != .cancelled {
                     policy
                 }
+                receipt
             }
             .padding(PHSpacing.l)
         }
@@ -23,25 +25,14 @@ struct BookingReceiptView: View {
         .navigationTitle(justBooked ? "" : "Receipt")
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(justBooked)
-        .toolbar {
-            if justBooked {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { onDone() }
-                }
-            }
-        }
+        // one clear way out after booking: back to where Book now was tapped.
+        // the booking is already saved in My bookings
         .safeAreaInset(edge: .bottom) {
             if justBooked {
-                NavigationLink {
-                    MyBookingsView()
-                } label: {
-                    Text("View my bookings")
-                        .font(.phButton)
-                        .frame(maxWidth: .infinity, minHeight: 52)
-                }
-                .buttonStyle(PHButtonStyle(kind: .primary))
-                .padding(.horizontal, PHSpacing.l)
-                .padding(.top, PHSpacing.s)
+                PHButton(finishTitle) { onDone() }
+                    .padding(.horizontal, PHSpacing.l)
+                    .padding(.top, PHSpacing.s)
+                    .background(.bar)
             }
         }
     }
@@ -68,8 +59,8 @@ struct BookingReceiptView: View {
 
     private var headerSubtitle: String {
         if isPaid { return "Your receipt is saved in My bookings." }
-        if booking.amountPaid > 0 { return "Deposit paid. Pay the other \(booking.amountDueAtVenue.bhdText) at the venue." }
-        return "Pay at the venue on the day."
+        if booking.amountPaid > 0 { return "Deposit paid. Pay the other \(booking.amountDueAtVenue.bhdText) at the venue. Your receipt is saved in My bookings." }
+        return "Pay at the venue on the day. Your booking is saved in My bookings."
     }
 
     // pay at venue with a deposit that was charged (also after cancelling, to show what was refunded)

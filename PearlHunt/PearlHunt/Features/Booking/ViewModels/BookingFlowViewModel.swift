@@ -5,6 +5,8 @@ import Observation
 @Observable
 final class BookingFlowViewModel {
     let activityId: String
+    // the button on the last screen, ex: "Back to activity", or "Back to my bookings" for Book again
+    let finishTitle: String
  
     private(set) var activity: BookableActivity?
     private(set) var slots: [TimeSlot] = []
@@ -35,8 +37,9 @@ final class BookingFlowViewModel {
     // set by the first booking screen, so the last screen can close the whole flow
     @ObservationIgnored var onFinish: () -> Void = {}
  
-    init(activityId: String) {
+    init(activityId: String, finishTitle: String = "Back to activity") {
         self.activityId = activityId
+        self.finishTitle = finishTitle
     }
  
     func load() async {

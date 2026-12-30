@@ -7,8 +7,8 @@ struct BookingFlowView: View {
     @State private var showSummary = false
     @Environment(\.dismiss) private var dismiss
  
-    init(listingId: String) {
-        _viewModel = State(initialValue: BookingFlowViewModel(activityId: listingId))
+    init(listingId: String, finishTitle: String = "Back to activity") {
+        _viewModel = State(initialValue: BookingFlowViewModel(activityId: listingId, finishTitle: finishTitle))
     }
  
     var body: some View {
@@ -74,7 +74,7 @@ struct BookingFlowView: View {
         .onAppear {
             viewModel.onFinish = {
                 // close the screens opened after this one first, then this one,
-                // so Done goes all the way back to where Book now was tapped
+                // so the button on the last screen goes all the way back to where Book now was tapped
                 showSummary = false
                 Task {
                     try? await Task.sleep(for: .milliseconds(500))
@@ -131,7 +131,7 @@ private struct SlotRow: View {
             }
             .padding(.horizontal, PHSpacing.m)
             .frame(minHeight: 56)
-            .background(Color.phSurface, in: RoundedRectangle(cornerRadius: PHRadius.m, style: .continuous))
+            .background(Color.phSurface, in: RoundedRectangle(cornerRadius: PHRadius.s, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: PHRadius.m, style: .continuous)
                     .strokeBorder(isSelected ? Color.phBrand : Color.phLine, lineWidth: isSelected ? 2 : 1)
@@ -140,4 +140,3 @@ private struct SlotRow: View {
         .buttonStyle(.plain)
     }
 }
- 

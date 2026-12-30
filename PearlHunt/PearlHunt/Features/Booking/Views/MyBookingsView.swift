@@ -82,7 +82,13 @@ struct MyBookingsView: View {
             }
         }
         .navigationDestination(item: $bookAgainId) { activityId in
-            BookingFlowView(listingId: activityId)
+            BookingFlowView(listingId: activityId, finishTitle: "Back to my bookings")
+        }
+        // coming back from Book again, so the new booking shows up
+        .onChange(of: bookAgainId) { _, id in
+            if id == nil {
+                Task { await viewModel.load(userId: session.currentUser?.id) }
+            }
         }
         // Rate opens the reviews screen (Feature 7) for that activity
         .navigationDestination(item: $bookingToRate) { booking in
