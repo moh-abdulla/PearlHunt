@@ -42,6 +42,7 @@ enum AuthRoute: Hashable {
 @Observable
 final class SignUpDraft {
     var fullName = ""
+    var username = ""
     var email = ""
     var password = ""
     var acceptedTerms = false
@@ -56,9 +57,12 @@ final class SignUpDraft {
 
     /// Set when the account couldn't be created because the email is taken (shown on Create account).
     var emailTakenError: String?
+    /// Set when the username is already taken (shown on Create account).
+    var usernameTakenError: String?
 
     var trimmedEmail: String { email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
     var trimmedName: String { fullName.trimmingCharacters(in: .whitespacesAndNewlines) }
+    var normalizedUsername: String { UsernameService.normalize(username) }
 }
 
 /// Password rules + strength meter (Create account, Change password).

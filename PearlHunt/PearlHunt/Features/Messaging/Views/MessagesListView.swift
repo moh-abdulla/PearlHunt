@@ -18,6 +18,18 @@ struct MessagesListView: View {
 
     private var myId: String { session.currentUser?.id ?? "" }
 
+    /// 1-to-1 chats with someone you blocked are hidden. The block list updates live,
+    /// so the chat comes back as soon as you unblock them (Profile → Blocked users).
+    /// Group chats stay — the blocked person's messages are hidden inside them instead.
+    private var visibleConversations: [Conversation] {
+        let blocked = BlockList.shared.blockedIds
+        guard !blocked.isEmpty else { return store.conversations }
+        return store.conversations.filter { conversation in
+            guard !conversation.isGroup, let other = conversation.otherMemberId(me: myId) else { return true }
+            return !blocked.contains(other)
+        }
+    }
+
     var body: some View {
         let list = VStack(spacing: 0) {
             if isEmbedded { embeddedHeader }
@@ -67,6 +79,34 @@ struct MessagesListView: View {
         }
     }
 
+    /// Long-press menu on a chat: Unmute, or Mute for 8 hours / 1 week / Always.
+    @ViewBuilder
+    private func muteMenu(for conversation: Conversation) -> some View {
+        if conversation.isMuted(for: myId) {
+            Button {
+                setMute(nil, for: conversation)
+            } label: {
+                Label("Unmute", systemImage: "bell")
+            }
+            if let description = conversation.muteDescription(for: myId) {
+                Text(description)   // e.g. "Muted until 9:30 PM"
+            }
+        } else {
+            Menu {
+                ForEach(ChatMuteDuration.allCases) { duration in
+                    Button(duration.rawValue) { setMute(duration, for: conversation) }
+                }
+            } label: {
+                Label("Mute", systemImage: "bell.slash")
+            }
+        }
+    }
+
+    private func setMute(_ duration: ChatMuteDuration?, for conversation: Conversation) {
+        let uid = myId
+        Task { try? await ChatService().setMute(duration, conversationId: conversation.id, uid: uid) }
+    }
+
     /// Embedded mode only: "Chats" label and the new message button (there's no navigation bar).
     private var embeddedHeader: some View {
         HStack {
@@ -91,18 +131,20 @@ struct MessagesListView: View {
     private var content: some View {
         if store.isLoading && session.currentUser != nil {
             ProgressView()
-        } else if store.conversations.isEmpty {
+        } else if visibleConversations.isEmpty {
             emptyState
         } else {
             ScrollView {
                 LazyVStack(spacing: 0) {
-                    ForEach(store.conversations) { conversation in
+                    ForEach(visibleConversations) { conversation in
                         Button {
                             openChat = conversation
                         } label: {
                             ConversationRow(conversation: conversation, myId: myId)
                         }
                         .buttonStyle(.plain)
+                        // Touch and hold a chat to mute it (like WhatsApp).
+                        .contextMenu { muteMenu(for: conversation) }
 
                         Divider().padding(.leading, 68)
                     }

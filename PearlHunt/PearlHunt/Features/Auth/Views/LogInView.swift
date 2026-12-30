@@ -2,6 +2,7 @@ import SwiftUI
 import FirebaseAuth
 
 /// Prototype: Login_Hadi_202402220 + LoginError_Hadi_202402220
+/// People can log in with their email OR their username (looked up in `usernames/{username}`).
 ///
 /// Follows the iOS Human Interface Guidelines for sign-in:
 /// - The account field is marked as a username so Password AutoFill and the keychain offer saved logins
@@ -44,8 +45,8 @@ struct LogInView: View {
                         .foregroundStyle(Color.phInk2)
                 }
 
-                AuthFormField(label: "Email", text: $email, systemImage: "envelope",
-                              prompt: "you@email.com", keyboard: .emailAddress, contentType: .username,
+                AuthFormField(label: "Email or username", text: $email, systemImage: "person",
+                              prompt: "you@email.com or username", keyboard: .emailAddress, contentType: .username,
                               submitLabel: .next, error: errorMessage == nil ? nil : "",
                               focus: $focus, field: .email) {
                     focus = .password
@@ -61,12 +62,17 @@ struct LogInView: View {
                 HStack {
                     Spacer()
                     Button("Forgot password?") {
-                        path.append(.forgotPassword(trimmedEmail))
+                        // The reset screen needs an email, so only pass it on if they typed one.
+                        path.append(.forgotPassword(trimmedEmail.contains("@") ? trimmedEmail : ""))
                     }
                     .font(.phCallout)
                     .foregroundStyle(Color.phBrand)
                     .frame(minHeight: 44)
                 }
+
+                OrDivider()
+
+                AppleSignInButton { message in showError(message) }
 
             }
             .padding(PHSpacing.l)
@@ -110,13 +116,25 @@ struct LogInView: View {
         isLoading = true
         defer { isLoading = false }
         do {
-            try await authService.signIn(email: trimmedEmail, password: password)
+            // Typed a username? Find the email that belongs to it first.
+            var loginEmail = trimmedEmail
+            if !trimmedEmail.contains("@") {
+                guard let found = try await UsernameService().email(for: UsernameService.normalize(trimmedEmail)) else {
+                    showError("Incorrect username or password. Please try again.")
+                    return
+                }
+                loginEmail = found
+            }
+            SignUpVerification.isPending = false   // logging in never shows the verify-email screen
+            try await authService.signIn(email: loginEmail, password: password)
             await session.refreshUser()
         } catch {
             // Firebase often reports a wrong password or unknown email as "invalid credential".
             let code = AuthErrorCode(rawValue: (error as NSError).code)
             if code == .invalidCredential || code == .wrongPassword || code == .userNotFound {
-                showError("Incorrect email or password. Please try again.")
+                showError(trimmedEmail.contains("@")
+                          ? "Incorrect email or password. Please try again."
+                          : "Incorrect username or password. Please try again.")
             } else {
                 showError(error.friendlyMessage)
             }

@@ -2,18 +2,20 @@ import SwiftUI
 import PhotosUI
 
 /// Prototype: EditProfile_Hadi_202402220
-/// Name, photo, bio and hobby categories — all saved to `users/{uid}`, so other people
+/// Name, username, photo, bio and hobby categories — all saved to `users/{uid}`, so other people
 /// (and chats) see the same name and photo. The photo is uploaded to Cloudinary.
+/// (Change password lives in Account management.)
 struct EditProfileView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(SessionStore.self) private var session
 
     @State private var fullName = ""
+    @State private var username = ""
+    @State private var usernameTaken = false
     @State private var bio = ""
     @State private var selectedHobbies: Set<String> = []
     @State private var selectedPhotoItem: PhotosPickerItem?
     @State private var newPhoto: UIImage?
-    @State private var showChangePassword = false
     @State private var isSaving = false
     @State private var savedMessage: String?
     @State private var errorMessage: String?
@@ -22,6 +24,15 @@ struct EditProfileView: View {
     private var user: AppUser? { session.currentUser }
     private var trimmedName: String { fullName.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var nameError: String? { trimmedName.isEmpty ? "Please enter your name." : nil }
+    private var normalizedUsername: String { UsernameService.normalize(username) }
+    private var usernameError: String? {
+        if usernameTaken { return "That username is already taken. Try another one." }
+        if normalizedUsername.isEmpty {
+            // Older accounts may not have one yet — that's fine until they pick one.
+            return (user?.username ?? "").isEmpty ? nil : "Please enter a username."
+        }
+        return UsernameService.isValid(normalizedUsername) ? nil : UsernameService.rule
+    }
 
     var body: some View {
         Form {
@@ -52,6 +63,29 @@ struct EditProfileView: View {
             }
 
             Section {
+                HStack(spacing: 4) {
+                    Text("@").foregroundStyle(.secondary)
+                    TextField("username", text: $username)
+                        .textContentType(.username)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .onChange(of: username) { _, newValue in
+                            usernameTaken = false
+                            let cleaned = UsernameService.filtered(newValue)
+                            if cleaned != newValue { username = cleaned }
+                        }
+                }
+            } header: {
+                Text("Username")
+            } footer: {
+                if let usernameError {
+                    Text(usernameError).foregroundStyle(Color.phBrand)
+                } else {
+                    Text("You can log in with your username or your email.")
+                }
+            }
+
+            Section {
                 TextField("Tell people about your hobbies…", text: $bio, axis: .vertical)
                     .lineLimit(3...6)
                     .onChange(of: bio) { _, newValue in
@@ -71,21 +105,6 @@ struct EditProfileView: View {
                     .padding(.vertical, 4)
             }
 
-            Section {
-                Button {
-                    showChangePassword = true
-                } label: {
-                    HStack {
-                        Label("Change password", systemImage: "lock")
-                            .foregroundStyle(Color.primary)
-                        Spacer()
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(.secondary)
-                    }
-                }
-            }
-
             if let errorMessage {
                 Section {
                     Text(errorMessage).font(.footnote).foregroundStyle(Color.phBrand)
@@ -100,7 +119,7 @@ struct EditProfileView: View {
             PHButton("Save changes", isLoading: isSaving) {
                 Task { await save() }
             }
-            .disabled(nameError != nil || isSaving)
+            .disabled(nameError != nil || usernameError != nil || isSaving)
             .padding(.horizontal, PHSpacing.l)
             .padding(.vertical, PHSpacing.xs)
             .background(Color("AppBackground"))
@@ -112,7 +131,6 @@ struct EditProfileView: View {
             }
         }
         .animation(.easeInOut(duration: 0.25), value: savedMessage)
-        .sheet(isPresented: $showChangePassword) { ChangePasswordView() }
         .onAppear(perform: fillFromProfile)
         .onChange(of: selectedPhotoItem) { _, item in
             guard let item else { return }
@@ -141,16 +159,28 @@ struct EditProfileView: View {
     private func fillFromProfile() {
         guard let user, fullName.isEmpty else { return }
         fullName = user.fullName
+        username = user.username ?? ""
         bio = user.bio ?? ""
         selectedHobbies = Set(user.hobbies ?? [])
     }
 
     private func save() async {
-        guard let uid = user?.id, nameError == nil else { return }
+        guard let uid = user?.id, let email = user?.email, nameError == nil, usernameError == nil else { return }
         isSaving = true
         errorMessage = nil
         defer { isSaving = false }
         do {
+            // New or changed username: reserve it first (stops if someone else has it).
+            let oldUsername = user?.username ?? ""
+            if !normalizedUsername.isEmpty && normalizedUsername != oldUsername {
+                do {
+                    try await UsernameService().claim(normalizedUsername, uid: uid, email: email,
+                                                      replacing: oldUsername)
+                } catch UsernameError.taken {
+                    usernameTaken = true
+                    return
+                }
+            }
             var photoURL: String?
             if let newPhoto {
                 photoURL = try await ProfilePhotoUploader.uploadProfilePhoto(newPhoto)

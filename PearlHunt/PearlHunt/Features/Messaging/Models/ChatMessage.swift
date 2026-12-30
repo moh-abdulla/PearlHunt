@@ -27,6 +27,8 @@ nonisolated struct ChatMessage: Identifiable, Codable, Hashable, Sendable {
     var replyTo: ReplyPreview? = nil
     /// Set when the sender deleted the message (it stays as "This message was deleted").
     var deletedAt: Date? = nil
+    /// Set when the sender edited the text (the bubble shows "Edited").
+    var editedAt: Date? = nil
     var activity: ChatActivity? = nil
 
     /// True while the message is only on this phone and not yet saved on the server.
@@ -34,7 +36,7 @@ nonisolated struct ChatMessage: Identifiable, Codable, Hashable, Sendable {
     var isPending: Bool = false
 
     enum CodingKeys: String, CodingKey {
-        case senderId, senderName, kind, text, photoURL, sentAt, replyTo, activity, deletedAt
+        case senderId, senderName, kind, text, photoURL, sentAt, replyTo, activity, deletedAt, editedAt
     }
 
     /// Text used for previews, quotes and reports.
@@ -48,6 +50,7 @@ nonisolated struct ChatMessage: Identifiable, Codable, Hashable, Sendable {
     }
 
     var isDeleted: Bool { deletedAt != nil }
+    var isEdited: Bool { editedAt != nil && !isDeleted }
 
     var senderFirstName: String {
         senderName.split(separator: " ").first.map(String.init) ?? senderName

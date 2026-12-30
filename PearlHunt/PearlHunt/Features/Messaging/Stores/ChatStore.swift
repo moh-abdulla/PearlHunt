@@ -14,6 +14,8 @@ final class ChatStore {
     private(set) var uploadingImage: UIImage?
     /// The message the user is replying to (shown above the message bar).
     var replyingTo: ChatMessage?
+    /// The message I'm editing (the input bar shows "Editing message").
+    var editingMessage: ChatMessage?
     /// In a 1-to-1 chat: the other person has blocked me, so I can't send.
     private(set) var blockedByOther = false
     /// Short confirmation shown at the bottom, e.g. after a report.
@@ -138,9 +140,27 @@ final class ChatStore {
         }
     }
 
+    /// Saves new text for one of my own text messages. Returns false if it failed
+    /// (so the view can put the text back).
+    func edit(_ message: ChatMessage, newText: String) async -> Bool {
+        let trimmed = newText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return false }
+        guard trimmed != message.text else { return true }   // nothing changed
+        do {
+            try await service.editMessage(message, newText: trimmed, in: conversation,
+                                          isLatest: messages.last?.id == message.id)
+            showToast("Message edited")
+            return true
+        } catch {
+            errorMessage = error.localizedDescription
+            return false
+        }
+    }
+
     /// Deletes one of my own messages for everyone in the chat.
     func delete(_ message: ChatMessage) async {
         if replyingTo?.id == message.id { replyingTo = nil }
+        if editingMessage?.id == message.id { editingMessage = nil }
         do {
             try await service.deleteMessage(message, in: conversation,
                                             isLatest: messages.last?.id == message.id)
@@ -237,9 +257,11 @@ final class ChatStore {
 
     // MARK: - Group settings
 
-    func setMuted(_ muted: Bool, uid: String) async {
+    /// Mute for 8 hours, 1 week or Always — or `nil` to unmute.
+    func setMute(_ duration: ChatMuteDuration?, uid: String) async {
         do {
-            try await service.setMuted(muted, conversationId: conversation.id, uid: uid)
+            try await service.setMute(duration, conversationId: conversation.id, uid: uid)
+            showToast(duration.map { $0 == .always ? "Muted" : "Muted for \($0.rawValue)" } ?? "Unmuted")
         } catch {
             errorMessage = error.localizedDescription
         }

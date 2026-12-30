@@ -128,7 +128,9 @@ struct ChatView: View {
                 fallbackName: target.name,
                 // In a 1-to-1 chat you're already talking to them.
                 showsMessageButton: conversation.isGroup,
-                onOpenChat: { chat in openChat = chat }
+                onOpenChat: { chat in openChat = chat },
+                // 1-to-1 chats: "Mute chat" mutes this chat. (In groups it mutes your 1-to-1 chat with them.)
+                chatStore: conversation.isGroup ? nil : store
             )
         }
         // Delete my message
@@ -380,7 +382,8 @@ struct ChatView: View {
             onReport: isMine ? nil : { reportingMessage = message },
             onBlock: isMine ? nil : { blockCandidate = (message.senderId, message.senderName) },
             onPin: (isMine && store.isHost(myId)) ? { Task { await store.pin(message) } } : nil,
-            onDelete: isMine ? { deleteCandidate = message } : nil
+            onDelete: isMine ? { deleteCandidate = message } : nil,
+            onEdit: (isMine && message.kind == .text) ? { startEditing(message) } : nil
         )
     }
 
@@ -414,7 +417,9 @@ struct ChatView: View {
             blockedBar(text: "You can't reply to this conversation.", buttonTitle: nil, action: nil)
         } else {
             VStack(spacing: 0) {
-                if let reply = store.replyingTo {
+                if let editing = store.editingMessage {
+                    editBar(editing)
+                } else if let reply = store.replyingTo {
                     replyBar(reply)
                 }
                 inputBar
@@ -471,6 +476,52 @@ struct ChatView: View {
         .background(Color.phBackground)
     }
 
+    /// Shown above the keyboard while editing a message.
+    private func editBar(_ message: ChatMessage) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: "pencil")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(Color.phBrand)
+                .frame(width: 20)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Editing message")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Color.phBrand)
+                Text(message.text)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            Spacer()
+            Button {
+                cancelEditing()
+            } label: {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.system(size: 18))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Cancel editing")
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 4)
+        .background(Color.phBackground)
+    }
+
+    private func startEditing(_ message: ChatMessage) {
+        store.replyingTo = nil
+        store.editingMessage = message
+        draft = message.text
+        isInputFocused = true
+    }
+
+    private func cancelEditing() {
+        store.editingMessage = nil
+        draft = ""
+    }
+
     private var canSend: Bool {
         !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
@@ -487,6 +538,8 @@ struct ChatView: View {
                     .frame(width: 38, height: 38)
                     .background(Color(UIColor.secondarySystemGroupedBackground), in: Circle())
                     .overlay(Circle().stroke(Color.secondary.opacity(0.2), lineWidth: 1))
+                    .frame(width: 44, height: 44)        // Apple's minimum tap size
+                    .contentShape(Rectangle())
             }
             .disabled(store.uploadingImage != nil)
             .accessibilityLabel("Add a photo")
@@ -501,14 +554,16 @@ struct ChatView: View {
                 .overlay(Capsule().stroke(Color.secondary.opacity(0.2), lineWidth: 1))
 
             Button(action: send) {
-                Image(systemName: "paperplane.fill")
+                Image(systemName: store.editingMessage == nil ? "paperplane.fill" : "checkmark")
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(.white)
                     .frame(width: 38, height: 38)
                     .background(canSend ? Color.phBrand : Color.phBrand.opacity(0.4), in: Circle())
+                    .frame(width: 44, height: 44)        // Apple's minimum tap size
+                    .contentShape(Rectangle())
             }
             .disabled(!canSend)
-            .accessibilityLabel("Send")
+            .accessibilityLabel(store.editingMessage == nil ? "Send" : "Save edit")
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
@@ -520,6 +575,19 @@ struct ChatView: View {
     private func send() {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, let user = session.currentUser, let uid = user.id else { return }
+        // Editing: save the new text instead of sending a new message.
+        if let editing = store.editingMessage {
+            store.editingMessage = nil
+            draft = ""
+            Task {
+                let ok = await store.edit(editing, newText: text)
+                if !ok {                         // put it back so nothing is lost
+                    store.editingMessage = editing
+                    draft = text
+                }
+            }
+            return
+        }
         draft = ""
         Task {
             let ok = await store.send(text: text, senderId: uid, senderName: user.fullName)

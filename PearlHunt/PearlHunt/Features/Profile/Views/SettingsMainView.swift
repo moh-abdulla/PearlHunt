@@ -47,10 +47,12 @@ struct SettingsMainView: View {
                 Text("ACCOUNT").font(.caption).bold().foregroundColor(.secondary).padding(.horizontal)
                 VStack(spacing: 0) {
                     SettingsRow(icon: "person.crop.circle", title: "Account management", destination: AccountManagementView())
-                    Divider().padding(.leading, 60)
-                    SettingsRow(icon: "nosign", title: "Blocked users",
-                                trailingText: BlockList.shared.blockedIds.isEmpty ? nil : "\(BlockList.shared.blockedIds.count)",
-                                destination: BlockedUsersView())
+                    if user?.role != .explorer {
+                        Divider().padding(.leading, 60)
+                        SettingsRow(icon: "nosign", title: "Blocked users",
+                                    trailingText: BlockList.shared.blockedIds.isEmpty ? nil : "\(BlockList.shared.blockedIds.count)",
+                                    destination: BlockedUsersView())
+                    }
                 }
                 .background(Color(UIColor.secondarySystemGroupedBackground)).cornerRadius(14).padding(.horizontal)
 

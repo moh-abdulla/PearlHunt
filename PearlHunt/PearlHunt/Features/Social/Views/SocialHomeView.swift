@@ -17,6 +17,12 @@ private struct F8CommunityContent: View {
     let session: SessionStore
     @State private var model: F8CommunityViewModel
 
+    private struct FeedLoadKey: Hashable {
+        let uid: String?
+        let blocked: Set<String>
+        let tab: Int
+    }
+
     init(session: SessionStore) {
         self.session = session
         _model = State(initialValue: F8CommunityViewModel(session: session))
@@ -90,8 +96,10 @@ private struct F8CommunityContent: View {
         )
         .toolbarBackground(Color.phSurface, for: .tabBar)
         .toolbarBackground(.visible, for: .tabBar)
-        .task(id: model.userID) {
-            await model.loadMyPosts()
+        .task(id: FeedLoadKey(uid: model.userID,
+                              blocked: BlockList.shared.blockedIds,
+                              tab: model.selectedTab)) {
+            if model.selectedTab == 0 { await model.loadMyPosts() }
         }
         .alert("Community Feed", isPresented: Binding(
             get: { model.databaseError != nil },

@@ -38,12 +38,6 @@ struct GroupInfoView: View {
         }
     }
 
-    private var isMutedBinding: Binding<Bool> {
-        Binding(
-            get: { conversation.isMuted(for: myId) },
-            set: { newValue in Task { await store.setMuted(newValue, uid: myId) } }
-        )
-    }
 
     var body: some View {
         ScrollView {
@@ -77,6 +71,20 @@ struct GroupInfoView: View {
                         ForEach(Array(members.enumerated()), id: \.element) { index, uid in
                             if index > 0 { Divider().padding(.leading, 58) }
                             memberRow(uid)
+                                // The group's creator can remove someone by swiping their row left
+                                // or by touching and holding it.
+                                .modifier(SwipeToRemove(isEnabled: iAmCreator && uid != myId) {
+                                    memberToRemove = uid
+                                })
+                                .contextMenu {
+                                    if iAmCreator && uid != myId {
+                                        Button(role: .destructive) {
+                                            memberToRemove = uid
+                                        } label: {
+                                            Label("Remove from group", systemImage: "person.badge.minus")
+                                        }
+                                    }
+                                }
                         }
                         if canEditGroup {
                         Divider().padding(.leading, 58)
@@ -103,15 +111,43 @@ struct GroupInfoView: View {
                     }
                 }
 
-                // Mute
+                // Mute (like WhatsApp: 8 hours, 1 week or Always)
                 ChatCard {
-                    Toggle(isOn: isMutedBinding) {
-                        Label("Mute notifications", systemImage: "bell.slash")
-                            .font(.subheadline)
+                    Menu {
+                        if conversation.isMuted(for: myId) {
+                            Button {
+                                Task { await store.setMute(nil, uid: myId) }
+                            } label: {
+                                Label("Unmute", systemImage: "bell")
+                            }
+                        }
+                        Section("Mute for") {
+                            ForEach(ChatMuteDuration.allCases) { duration in
+                                Button(duration.rawValue) {
+                                    Task { await store.setMute(duration, uid: myId) }
+                                }
+                            }
+                        }
+                    } label: {
+                        HStack {
+                            Label("Mute notifications",
+                                  systemImage: conversation.isMuted(for: myId) ? "bell.slash.fill" : "bell.slash")
+                                .font(.subheadline)
+                                .foregroundStyle(Color.primary)
+                            Spacer()
+                            Text(conversation.muteDescription(for: myId) ?? "Off")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                            Image(systemName: "chevron.up.chevron.down")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                     }
-                    .tint(Color.phBrand)
                     .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
+                    .padding(.vertical, 4)
                 }
 
                 // Leave
@@ -181,34 +217,25 @@ struct GroupInfoView: View {
     private func memberRow(_ uid: String) -> some View {
         let name = conversation.memberNames[uid] ?? "PearlHunt user"
         return HStack(spacing: 12) {
-            // Tap a member to see their profile.
-            Button {
-                if uid != myId { profileTarget = ProfileTarget(id: uid, name: name) }
-            } label: {
-                HStack(spacing: 12) {
-                    ChatAvatar(name: name, seed: uid, size: 32)
-                    Text(uid == myId ? "You" : name)
-                        .font(.subheadline)
-                        .foregroundStyle(Color.primary)
-                    Spacer()
-                }
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
+            // Tap a member to see their profile. A tap (not a Button) cancels as soon as the finger
+            // moves, so swiping the row to remove someone never opens their profile.
+            HStack(spacing: 12) {
+                ChatAvatar(name: name, seed: uid, size: 32)
+                Text(uid == myId ? "You" : name)
+                    .font(.subheadline)
+                    .foregroundStyle(Color.primary)
+                Spacer()
             }
-            .buttonStyle(.plain)
-            .disabled(uid == myId)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+            .onTapGesture {
+                if uid != myId { profileTarget = ProfileTarget(id: uid, name: name) }
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(uid == myId ? [] : .isButton)
             .accessibilityHint(uid == myId ? "" : "Shows their profile")
-            if iAmCreator && uid != myId {
-                Button {
-                    memberToRemove = uid
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 28, height: 28)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Remove \(name)")
+            .accessibilityAction {
+                if uid != myId { profileTarget = ProfileTarget(id: uid, name: name) }
             }
             if uid == conversation.createdBy {
                 Text(isEvent ? "Host" : "Creator")
@@ -222,6 +249,12 @@ struct GroupInfoView: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
         .accessibilityElement(children: .contain)
+        // VoiceOver: swipe up/down on the row and choose "Remove from group".
+        .accessibilityActions {
+            if iAmCreator && uid != myId {
+                Button("Remove from group") { memberToRemove = uid }
+            }
+        }
     }
 
     private func leave() {
@@ -231,5 +264,79 @@ struct GroupInfoView: View {
             isLeaving = false
             if left { onLeft() }
         }
+    }
+}
+
+/// Swipe a member row to the left to show a red "Remove" button (like Mail and Messages).
+/// A long swipe removes straight away (it still asks to confirm).
+private struct SwipeToRemove: ViewModifier {
+    let isEnabled: Bool
+    let onRemove: () -> Void
+
+    @State private var offset: CGFloat = 0
+    @State private var dragStart: CGFloat?
+    private let buttonWidth: CGFloat = 88
+
+    func body(content: Content) -> some View {
+        if isEnabled {
+            ZStack(alignment: .trailing) {
+                Button {
+                    close()
+                    onRemove()
+                } label: {
+                    VStack(spacing: 2) {
+                        Image(systemName: "person.badge.minus")
+                        Text("Remove").font(.caption2.weight(.semibold))
+                    }
+                    .foregroundStyle(.white)
+                    .frame(width: buttonWidth)
+                    .frame(maxHeight: .infinity)
+                    .background(Color.red)
+                }
+                .buttonStyle(.plain)
+                .opacity(offset < 0 ? 1 : 0)
+                .accessibilityHidden(true)
+
+                content
+                    .background(Color(UIColor.secondarySystemGroupedBackground))
+                    // While the row is open, a tap on it just closes it.
+                    .overlay {
+                        if offset != 0 {
+                            Color.clear
+                                .contentShape(Rectangle())
+                                .onTapGesture { close() }
+                        }
+                    }
+                    .offset(x: offset)
+                    .simultaneousGesture(
+                        DragGesture(minimumDistance: 20)
+                            .onChanged { value in
+                                // Only sideways drags — up/down still scrolls the screen.
+                                guard abs(value.translation.width) > abs(value.translation.height) else { return }
+                                if dragStart == nil { dragStart = offset }
+                                let proposed = (dragStart ?? 0) + value.translation.width
+                                offset = min(0, max(-buttonWidth * 2, proposed))
+                            }
+                            .onEnded { _ in
+                                dragStart = nil
+                                withAnimation(.snappy) {
+                                    if offset < -buttonWidth * 1.6 {
+                                        offset = 0
+                                        onRemove()
+                                    } else {
+                                        offset = offset < -buttonWidth / 2 ? -buttonWidth : 0
+                                    }
+                                }
+                            }
+                    )
+            }
+            .clipped()
+        } else {
+            content
+        }
+    }
+
+    private func close() {
+        withAnimation(.snappy) { offset = 0 }
     }
 }
