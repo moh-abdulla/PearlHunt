@@ -152,6 +152,8 @@ struct F8PostCard: View {
                         : Color.phInk
                     )
                     .font(.system(size: 13))
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
 
@@ -170,6 +172,8 @@ struct F8PostCard: View {
                     )
                     .font(.system(size: 13))
                     .foregroundStyle(Color.phInk)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }

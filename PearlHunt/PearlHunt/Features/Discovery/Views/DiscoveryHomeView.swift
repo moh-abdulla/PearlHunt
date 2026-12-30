@@ -111,17 +111,21 @@ struct DiscoveryHomeView: View {
             .padding(.horizontal, PHSpacing.l)
             .padding(.top, PHSpacing.xs)
 
+            // One card per row on iPhone; two side by side when there's room (iPad).
             let booked = store.bookedThisWeek
-            ForEach(store.popular) { listing in
-                NavigationLink(value: DiscoveryRoute.detail(listing.id ?? "")) {
-                    PopularActivityCard(listing: listing, isSaved: store.isSaved(listing),
-                                        bookedThisWeek: booked[listing.id ?? ""] ?? 0) {
-                        Task { await store.toggleSaved(listing) }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 320), spacing: PHSpacing.m, alignment: .top)],
+                      spacing: PHSpacing.m) {
+                ForEach(store.popular) { listing in
+                    NavigationLink(value: DiscoveryRoute.detail(listing.id ?? "")) {
+                        PopularActivityCard(listing: listing, isSaved: store.isSaved(listing),
+                                            bookedThisWeek: booked[listing.id ?? ""] ?? 0) {
+                            Task { await store.toggleSaved(listing) }
+                        }
                     }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
-                .padding(.horizontal, PHSpacing.l)
             }
+            .padding(.horizontal, PHSpacing.l)
         }
     }
 
@@ -217,6 +221,8 @@ struct RecommendedCard: View {
                     Label("View saved activities (\(store.savedIds.count))", systemImage: "heart")
                         .font(.system(.footnote, design: .rounded, weight: .semibold))
                         .foregroundStyle(Color.phBrand)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                 }
             }
         }

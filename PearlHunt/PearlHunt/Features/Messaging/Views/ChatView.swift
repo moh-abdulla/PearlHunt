@@ -67,6 +67,8 @@ struct ChatView: View {
             messagesList
             bottomBar
         }
+        // iPad: keep the conversation in a readable column instead of bubbles on opposite screen edges.
+        .phAdaptiveWidth()
         .background(Color.phBackground.ignoresSafeArea())
         .overlay(alignment: .bottom) {
             if let toast = store.toastMessage {

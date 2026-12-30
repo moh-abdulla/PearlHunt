@@ -23,10 +23,10 @@ struct ExplorerTabs: View {
 
     var body: some View {
         TabView {
-            Tab("Discover", systemImage: "safari") { DiscoveryHomeView() }
+            Tab("Discover", systemImage: "safari") { DiscoveryHomeView().phAdaptiveWidth() }
             Tab("Map", systemImage: "map") { ExplorerMapView() }
-            Tab("Feed", systemImage: "person.2") { SocialHomeView() }   // Feed | Messages (F8 + F6)
-            Tab("Profile", systemImage: "person.crop.circle") { ProfileHomeView() }   // includes Hobby Log
+            Tab("Feed", systemImage: "person.2") { SocialHomeView().phAdaptiveWidth() }   // Feed | Messages (F8 + F6)
+            Tab("Profile", systemImage: "person.crop.circle") { ProfileHomeView().phAdaptiveWidth() }   // includes Hobby Log
         }
         .tint(.phBrand)
         .environment(discoveryStore)
@@ -53,10 +53,10 @@ struct ProviderTabs: View {
 
     var body: some View {
         TabView(selection: $selectedTab) {
-            Tab("Dashboard", systemImage: "square.grid.2x2", value: .dashboard) { ProviderListingsHomeView() }
-            Tab("Calendar", systemImage: "calendar", value: .calendar) { EventCalendarView() }
-            Tab("Reviews", systemImage: "star.bubble", value: .reviews) { ReviewsHomeView(viewModel: reviewsViewModel) }
-            Tab("Account", systemImage: "person.crop.circle", value: .account) { ProfileHomeView() }
+            Tab("Dashboard", systemImage: "square.grid.2x2", value: .dashboard) { ProviderListingsHomeView().phAdaptiveWidth() }
+            Tab("Calendar", systemImage: "calendar", value: .calendar) { EventCalendarView().phAdaptiveWidth() }
+            Tab("Reviews", systemImage: "star.bubble", value: .reviews) { ReviewsHomeView(viewModel: reviewsViewModel).phAdaptiveWidth() }
+            Tab("Account", systemImage: "person.crop.circle", value: .account) { ProfileHomeView().phAdaptiveWidth() }
         }
         .tint(.phBrand)
         .environment(providerStore)
@@ -88,9 +88,9 @@ struct ProviderTabs: View {
 struct HostTabs: View {
     var body: some View {
         TabView {
-            Tab("Events", systemImage: "calendar.badge.plus") { CommunityEventsHomeView() }
-            Tab("Feed", systemImage: "person.2") { SocialHomeView() }   // Feed | Messages (F8 + F6)
-            Tab("Account", systemImage: "person.crop.circle") { ProfileHomeView() }
+            Tab("Events", systemImage: "calendar.badge.plus") { CommunityEventsHomeView().phAdaptiveWidth() }
+            Tab("Feed", systemImage: "person.2") { SocialHomeView().phAdaptiveWidth() }   // Feed | Messages (F8 + F6)
+            Tab("Account", systemImage: "person.crop.circle") { ProfileHomeView().phAdaptiveWidth() }
         }
         .tint(.phBrand)
     }
@@ -99,11 +99,11 @@ struct HostTabs: View {
 struct AdminTabs: View {
     var body: some View {
         TabView {
-            Tab("Home", systemImage: "chart.bar") { AdminHomeView() }
-            Tab("Listings", systemImage: "list.bullet.rectangle") { TabPlaceholder(title: "Listings", systemImage: "list.bullet.rectangle") }
-            Tab("Reports", systemImage: "flag") { ReviewReportsAdminView() }   // F7 reported reviews and replies
-            Tab("Users", systemImage: "person.3") { TabPlaceholder(title: "Users", systemImage: "person.3") }
-            Tab("Log", systemImage: "clock.arrow.circlepath") { TabPlaceholder(title: "Log", systemImage: "clock.arrow.circlepath") }
+            Tab("Home", systemImage: "chart.bar") { AdminHomeView().phAdaptiveWidth() }
+            Tab("Listings", systemImage: "list.bullet.rectangle") { TabPlaceholder(title: "Listings", systemImage: "list.bullet.rectangle").phAdaptiveWidth() }
+            Tab("Reports", systemImage: "flag") { ReviewReportsAdminView().phAdaptiveWidth() }   // F7 reported reviews and replies
+            Tab("Users", systemImage: "person.3") { TabPlaceholder(title: "Users", systemImage: "person.3").phAdaptiveWidth() }
+            Tab("Log", systemImage: "clock.arrow.circlepath") { TabPlaceholder(title: "Log", systemImage: "clock.arrow.circlepath").phAdaptiveWidth() }
         }
         .tint(.phBrand)
     }

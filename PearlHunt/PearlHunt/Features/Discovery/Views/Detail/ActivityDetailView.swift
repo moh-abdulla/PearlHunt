@@ -78,6 +78,8 @@ struct ActivityDetailView: View {
                             }
                             NavigationLink("See reviews", value: DiscoveryRoute.reviews(listingId))
                                 .foregroundStyle(Color.phBrand)
+                                .frame(minHeight: 44)
+                                .contentShape(Rectangle())
                         }
                         .font(.phSubhead)
 
@@ -87,6 +89,8 @@ struct ActivityDetailView: View {
                             Spacer()
                             NavigationLink("Directions", value: DiscoveryRoute.directions(listingId))
                                 .foregroundStyle(Color.phBrand)
+                                .frame(minHeight: 44)
+                                .contentShape(Rectangle())
                         }
                         .font(.phSubhead)
                     }

@@ -143,6 +143,7 @@ private struct F8CommunityContent: View {
                     entry: entry
                 )
             }
+            .phAdaptiveWidth()
         }
         .fullScreenCover(
             isPresented: $model.showHighlight
@@ -156,6 +157,7 @@ private struct F8CommunityContent: View {
                     photos: photos
                 )
             }
+            .phAdaptiveWidth()
         }
         .fullScreenCover(
             item: $model.editingPost
@@ -165,6 +167,7 @@ private struct F8CommunityContent: View {
 
                 model.applyEditedPost(updated)
             }
+            .phAdaptiveWidth()
         }
         .fullScreenCover(
             item: $model.selectedCommentPost
@@ -182,6 +185,7 @@ private struct F8CommunityContent: View {
                 ),
                 onBlocked: { uid in model.applyCommentBlock(uid) }
             )
+            .phAdaptiveWidth()
         }
     }
 
@@ -276,6 +280,8 @@ private struct F8CommunityContent: View {
                 )
                 .frame(maxWidth: .infinity)
                 .frame(height: 36)
+                // The whole segment is tappable, not just the word.
+                .contentShape(Rectangle())
                 .background {
 
                     if model.selectedTab == index {

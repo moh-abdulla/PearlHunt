@@ -36,13 +36,16 @@ struct AppRouter: View {
             case .signedOut:
                 // F5 (Hadi): log in / sign up with password reset and friendly errors.
                 SimpleAuthView()
+                    .phAdaptiveWidth(560)
             case .signedIn(let user):
                 // F5 (Hadi): new accounts must verify their email before using the app.
                 if needsEmailVerification {
                     VerificationPendingView()
+                        .phAdaptiveWidth(560)
                 } else if needsProviderApproval(user) {
                     // F5: providers wait for an admin to approve their business (F9 approves).
                     ProviderPendingView()
+                        .phAdaptiveWidth(560)
                         .environment(reviewsStore)
                 } else {
                     RoleTabView(role: user.role)

@@ -160,6 +160,8 @@ struct ExplorerMapView: View {
                 location.setSearchedArea(nil)
             }
             .padding(.horizontal, PHSpacing.l)
+            // The map stays full screen on iPad, but the search field doesn't stretch across it.
+            .frame(maxWidth: PHLayout.readableWidth)
 
             CategoryChipRow(categories: DiscoverCategory.mapChips, selected: category) { chip in
                 withAnimation(.snappy) {
@@ -168,6 +170,7 @@ struct ExplorerMapView: View {
                     showNoActivities = false
                 }
             }
+            .frame(maxWidth: PHLayout.readableWidth)
 
             if showSearchThisArea {
                 Button(action: searchThisArea) {

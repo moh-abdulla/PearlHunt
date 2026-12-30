@@ -83,10 +83,14 @@ struct ActivityCarousel: View {
 struct SmallActivityCard: View {
     let listing: Listing
     let detail: String
+    @Environment(\.horizontalSizeClass) private var sizeClass
+
+    /// A little bigger on iPad, where the text is larger too.
+    private var isWide: Bool { sizeClass == .regular }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            ListingBannerArea(listing: listing, height: 100)
+            ListingBannerArea(listing: listing, height: isWide ? 130 : 100)
             VStack(alignment: .leading, spacing: 2) {
                 Text(listing.title)
                     .font(.phSubhead.weight(.semibold))
@@ -102,7 +106,7 @@ struct SmallActivityCard: View {
             }
             .padding(PHSpacing.s)
         }
-        .frame(width: 160)
+        .frame(width: isWide ? 210 : 160)
         .background(Color.phSurface)
         .clipShape(RoundedRectangle(cornerRadius: PHRadius.m, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: PHRadius.m, style: .continuous).strokeBorder(Color.phLine))

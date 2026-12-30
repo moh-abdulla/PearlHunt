@@ -36,4 +36,36 @@ extension View {
     func phScreenBackground() -> some View {
         self.background(Color.phBackground.ignoresSafeArea())
     }
+
+    /// iPad: shows the screen as a centred column at a comfortable width with slightly larger text,
+    /// instead of stretching an iPhone layout across the whole display (labels on one edge,
+    /// buttons on the other). Does nothing on iPhone.
+    func phAdaptiveWidth(_ maxWidth: CGFloat = PHLayout.readableWidth) -> some View {
+        modifier(PHAdaptiveWidth(maxWidth: maxWidth))
+    }
+}
+
+enum PHLayout {
+    /// Widest a screen's content gets on iPad.
+    static let readableWidth: CGFloat = 760
+}
+
+private struct PHAdaptiveWidth: ViewModifier {
+    let maxWidth: CGFloat
+    @Environment(\.horizontalSizeClass) private var sizeClass
+
+    func body(content: Content) -> some View {
+        if sizeClass == .regular {
+            content
+                // Text starts a step larger on the bigger screen but still follows the user's setting.
+                .dynamicTypeSize(.xLarge ... .accessibility5)
+                // Lists use the app background too, so the column doesn't show as a stripe.
+                .scrollContentBackground(.hidden)
+                .frame(maxWidth: maxWidth)
+                .frame(maxWidth: .infinity)
+                .background(Color.phBackground.ignoresSafeArea())
+        } else {
+            content
+        }
+    }
 }
