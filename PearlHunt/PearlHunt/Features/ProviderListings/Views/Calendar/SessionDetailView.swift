@@ -331,7 +331,7 @@ struct RequestRow: View {
                 .lineLimit(1)
                 .fixedSize()
                 .padding(.horizontal, 12)
-                .frame(minHeight: 40)
+                .frame(minHeight: 44)
                 .background(filled ? Color.phBrand : Color.phSurface,
                             in: RoundedRectangle(cornerRadius: PHRadius.s, style: .continuous))
                 .overlay {

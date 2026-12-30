@@ -25,7 +25,7 @@ struct ChipView: View {
             .font(.phCallout)
             .foregroundStyle(isSelected ? Color.phBackground : Color.phInk)
             .padding(.horizontal, 16)
-            .frame(minHeight: 40)
+            .frame(minHeight: 44)
             .background(isSelected ? Color.phInk : Color.phSurface, in: Capsule())
             .overlay(Capsule().strokeBorder(isSelected ? Color.clear : Color.phLine, lineWidth: 1))
         }

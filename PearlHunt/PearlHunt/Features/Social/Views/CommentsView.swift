@@ -488,13 +488,13 @@ private struct F8CommentsContent: View {
                         Text("\(comment.likedBy?.count ?? 0)").font(.system(size: 12))
                     }
                     .foregroundStyle(model.liked(comment) ? Color.phBrand : Color.phInk2)
-                    .frame(minHeight: 36)
+                    .frame(minHeight: 44)
                 }.buttonStyle(.plain)
                     .disabled(!model.canLike(comment))
                     .accessibilityLabel(model.liked(comment) ? "Unlike comment" : "Like comment")
                 Button { openOptions(comment) } label: {
                     Image(systemName: "ellipsis").foregroundStyle(Color.phInk)
-                        .frame(width: 28, height: 36).contentShape(Rectangle())
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityLabel("Comment options")
             }
             }
@@ -601,7 +601,7 @@ private struct F8CommentsContent: View {
                     ))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 16)
-                    .frame(height: 40)
+                    .frame(height: 44)
                     .background(
                         Color.phBrand,
                         in: RoundedRectangle(

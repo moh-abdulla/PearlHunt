@@ -30,9 +30,14 @@ struct ListingThumbnail: View {
 struct ListingBanner: View {
     let category: ActivityCategory
     var photoURL: String? = nil
-    var height: CGFloat = 170
+    /// Leave nil for the standard size: taller on iPad so the photo isn't a thin strip.
+    var height: CGFloat? = nil
+    @Environment(\.horizontalSizeClass) private var sizeClass
+
+    private var bannerHeight: CGFloat { height ?? (sizeClass == .regular ? 320 : 170) }
 
     var body: some View {
+        let height = bannerHeight
         RoundedRectangle(cornerRadius: PHRadius.l, style: .continuous)
             .fill(CategoryGradient(category: category))
             .frame(height: height)

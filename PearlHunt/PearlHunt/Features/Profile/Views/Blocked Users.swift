@@ -34,7 +34,7 @@ struct BlockedUsersView: View {
                                 .font(.subheadline.weight(.medium))
                                 .foregroundStyle(Color.phInk)
                                 .padding(.horizontal, 12)
-                                .frame(minHeight: 36)
+                                .frame(minHeight: 44)
                                 .overlay(Capsule().strokeBorder(Color.phLine))
                                 .frame(minHeight: 44)
                                 .buttonStyle(.borderless)

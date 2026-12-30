@@ -93,7 +93,7 @@ struct F8PostCard: View {
 
                     Image(systemName: "ellipsis")
                         .foregroundStyle(Color.phInk)
-                        .frame(width: 34, height: 38)
+                        .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -152,8 +152,12 @@ struct F8PostCard: View {
                         : Color.phInk
                     )
                     .font(.system(size: 13))
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(liked ? "Unlike" : "Like")
+                .accessibilityValue("\(post.likes + post.likedBy.count) likes")
 
                 Button(action: onComment) {
 
@@ -170,6 +174,8 @@ struct F8PostCard: View {
                     )
                     .font(.system(size: 13))
                     .foregroundStyle(Color.phInk)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }

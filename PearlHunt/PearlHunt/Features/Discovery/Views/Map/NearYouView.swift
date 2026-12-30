@@ -44,7 +44,7 @@ struct NearYouView: View {
                             .font(.phCallout)
                             .foregroundStyle(.white)
                             .padding(.horizontal, 16)
-                            .frame(minHeight: 38)
+                            .frame(minHeight: 44)
                             .background(Color(hex: 0x1E1A18), in: Capsule())
                     }
                     .buttonStyle(.plain)
@@ -117,7 +117,7 @@ struct NoActivitiesCard: View {
                     .font(.phCallout)
                     .foregroundStyle(Color.phInk)
                     .padding(.horizontal, 16)
-                    .frame(minHeight: 40)
+                    .frame(minHeight: 44)
                     .overlay(RoundedRectangle(cornerRadius: PHRadius.s, style: .continuous).strokeBorder(Color.phInk, lineWidth: 1.5))
             }
             .buttonStyle(.plain)

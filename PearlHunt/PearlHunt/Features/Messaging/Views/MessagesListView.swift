@@ -195,6 +195,9 @@ struct FullScreenChat: View {
                     }
                 }
         }
+        // iPad: the whole chat, including Back and Info, stays in the centred column
+        // instead of putting those buttons in the far corners of the screen.
+        .phAdaptiveWidth()
         .tint(Color.phBrand)
     }
 }

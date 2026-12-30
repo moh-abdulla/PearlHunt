@@ -1,19 +1,34 @@
 import SwiftUI
 
-// this is a demo card payment. Nothing is actually being charged, the details are only going to  be checked and the last 4 digits are saved
+// this is a demo card payment. Nothing is actually being charged, the details are only going to be checked and the last 4 digits are saved.
+// it's used three ways: paying in full by card, paying the 50% deposit for pay at venue,
+// and saving a card on the waitlist so the deposit can be charged if a spot opens
 struct CardPaymentView: View {
     @Bindable var viewModel: BookingFlowViewModel
     @Environment(SessionStore.self) private var session
     @State private var askToConfirm = false
+    @State private var askToJoinWaitlist = false
     @State private var showReceipt = false
+    @State private var showWaitlisted = false
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: PHSpacing.l) {
-                HStack {
-                    Text("Amount to pay").font(.phHeadline).foregroundStyle(Color.phInk)
-                    Spacer()
-                    Text(viewModel.totalText).font(.phTitle2).foregroundStyle(Color.phBrand)
+                VStack(alignment: .leading, spacing: PHSpacing.xs) {
+                    HStack {
+                        Text(amountTitle).font(.phHeadline).foregroundStyle(Color.phInk)
+                        Spacer()
+                        Text(viewModel.isWaitlist ? viewModel.depositText : viewModel.amountToPayNowText)
+                            .font(.phTitle2)
+                            .foregroundStyle(Color.phBrand)
+                    }
+                    if isDeposit {
+                        Text(viewModel.isWaitlist
+                             ? "Nothing is charged now. If you get a spot, this deposit is charged and you pay the other \(viewModel.restAtVenueText) at the venue."
+                             : "You pay the other \(viewModel.restAtVenueText) at the venue. If you don't show up, the deposit isn't refunded.")
+                            .font(.phFootnote)
+                            .foregroundStyle(Color.phInk2)
+                    }
                 }
                 .phCard()
 
@@ -40,14 +55,22 @@ struct CardPaymentView: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .phScreenBackground()
-        .navigationTitle("Card payment")
+        .navigationTitle(screenTitle)
         .navigationBarTitleDisplayMode(.inline)
         .onChange(of: viewModel.cardNumber) { viewModel.formatCardNumber() }
         .onChange(of: viewModel.cardExpiry) { viewModel.formatExpiry() }
         .onChange(of: viewModel.cardCVV) { viewModel.formatCVV() }
         .safeAreaInset(edge: .bottom) {
-            PHButton("Pay \(viewModel.totalText)", isLoading: viewModel.isBooking) {
-                if viewModel.validateCard() { askToConfirm = true }
+            VStack(spacing: PHSpacing.s) {
+                BookingPolicyBar(viewModel: viewModel)
+                PHButton(buttonTitle, isLoading: viewModel.isBooking) {
+                    guard viewModel.validateCard() else { return }
+                    if viewModel.isWaitlist {
+                        askToJoinWaitlist = true
+                    } else {
+                        askToConfirm = true
+                    }
+                }
             }
             .padding(.horizontal, PHSpacing.l)
             .padding(.top, PHSpacing.s)
@@ -59,11 +82,43 @@ struct CardPaymentView: View {
                 if viewModel.confirmedBooking != nil { showReceipt = true }
             }
         }
-        .navigationDestination(isPresented: $showReceipt) {
-            if let booking = viewModel.confirmedBooking {
-                BookingReceiptView(booking: booking, justBooked: true, onDone: viewModel.onFinish)
+        .joinWaitlistAlert(isPresented: $askToJoinWaitlist, viewModel: viewModel) {
+            Task {
+                await viewModel.joinWaitlist(user: session.currentUser)
+                if viewModel.waitlistedBooking != nil { showWaitlisted = true }
             }
         }
+        .navigationDestination(isPresented: $showReceipt) {
+            if let booking = viewModel.confirmedBooking {
+                BookingReceiptView(booking: booking, justBooked: true,
+                                   finishTitle: viewModel.finishTitle, onDone: viewModel.onFinish)
+            }
+        }
+        .navigationDestination(isPresented: $showWaitlisted) {
+            if let booking = viewModel.waitlistedBooking {
+                WaitlistJoinedView(booking: booking, position: viewModel.waitlistPosition,
+                                   finishTitle: viewModel.finishTitle, onDone: viewModel.onFinish)
+            }
+        }
+    }
+
+    private var isDeposit: Bool {
+        viewModel.isWaitlist || viewModel.paymentMethod == .payAtVenue
+    }
+
+    private var screenTitle: String {
+        if viewModel.isWaitlist { return "Card for your deposit" }
+        return isDeposit ? "Pay deposit" : "Card payment"
+    }
+
+    private var amountTitle: String {
+        if viewModel.isWaitlist { return "Deposit if you get a spot" }
+        return isDeposit ? "Deposit to pay now" : "Amount to pay"
+    }
+
+    private var buttonTitle: String {
+        if viewModel.isWaitlist { return "Join waitlist" }
+        return isDeposit ? "Pay \(viewModel.depositText) deposit" : "Pay \(viewModel.totalText)"
     }
 }
 
@@ -73,9 +128,20 @@ extension View {
                              onConfirm: @escaping () -> Void) -> some View {
         alert(viewModel.confirmTitle, isPresented: isPresented) {
             Button("Go back", role: .cancel) {}
-            Button(viewModel.paymentMethod == .cardSimulated ? "Pay now" : "Confirm", action: onConfirm)
+            Button(viewModel.needsCard ? "Pay now" : "Confirm", action: onConfirm)
         } message: {
             Text(viewModel.confirmMessage)
+        }
+    }
+
+    // "are you sure?" popup before joining a waitlist
+    func joinWaitlistAlert(isPresented: Binding<Bool>, viewModel: BookingFlowViewModel,
+                           onJoin: @escaping () -> Void) -> some View {
+        alert("Join the waitlist?", isPresented: isPresented) {
+            Button("Go back", role: .cancel) {}
+            Button("Join waitlist", action: onJoin)
+        } message: {
+            Text(viewModel.waitlistMessage)
         }
     }
 }

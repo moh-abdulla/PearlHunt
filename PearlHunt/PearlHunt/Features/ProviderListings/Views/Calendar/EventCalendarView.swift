@@ -60,7 +60,7 @@ struct EventCalendarView: View {
                 .font(.phCallout)
                 .foregroundStyle(Color.white)
                 .padding(.horizontal, 16)
-                .frame(minHeight: 38)
+                .frame(minHeight: 44)
                 .background(Color.phInk, in: Capsule())
             }
             .accessibilityLabel("View: \(mode.rawValue)")

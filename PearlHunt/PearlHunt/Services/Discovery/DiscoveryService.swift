@@ -32,28 +32,51 @@ struct DiscoveryService {
         return listings + outdated
     }
 
-    /// Sessions from now on, for every listing.
+    /// How far ahead Discover reads sessions. Enough for "This weekend", "Popular this week",
+    /// date filters and the day planner, while keeping Firestore reads (and the daily quota) low.
+    /// Booking (F3) reads an activity's later sessions itself.
+    static let sessionWindow: TimeInterval = 21 * 24 * 60 * 60
+
+    /// Sessions in the next three weeks, for every listing. Sample sessions in that window are
+    /// topped up as the days roll on; sessions already saved (and their bookings) are left alone.
     func fetchUpcomingSlots() async throws -> [ListingSlot] {
+        let windowEnd = Date.now.addingTimeInterval(Self.sessionWindow)
         let snapshot = try await db.collection(FirestoreCollections.timeSlots)
             .whereField("startDate", isGreaterThan: Timestamp(date: .now))
+            .whereField("startDate", isLessThan: Timestamp(date: windowEnd))
             .getDocuments()
-        return snapshot.documents
-            .compactMap { try? $0.data(as: ListingSlot.self) }
-            .sorted { $0.startDate < $1.startDate }
+        var slots = snapshot.documents.compactMap { try? $0.data(as: ListingSlot.self) }
+        let savedIds = Set(snapshot.documents.map(\.documentID))
+        let missing = ExplorerCatalog.make().slots.filter {
+            $0.startDate < windowEnd && !savedIds.contains($0.id ?? "")
+        }
+        // Best effort: if another phone wrote the same sessions first, the security rules refuse
+        // the overwrite, and Discover should still load.
+        if !missing.isEmpty, (try? await writeCatalog(ExplorerCatalog.Bundle(listings: [], slots: missing))) != nil {
+            slots += missing
+        }
+        return slots.sorted { $0.startDate < $1.startDate }
     }
 
     private func writeCatalog(_ catalog: ExplorerCatalog.Bundle) async throws {
-        let batch = db.batch()
         let encoder = Firestore.Encoder()
+        var writes: [(DocumentReference, [String: Any])] = []
         for listing in catalog.listings {
             guard let id = listing.id else { continue }
-            batch.setData(try encoder.encode(listing), forDocument: db.collection(FirestoreCollections.listings).document(id))
+            writes.append((db.collection(FirestoreCollections.listings).document(id), try encoder.encode(listing)))
         }
         for slot in catalog.slots {
             guard let id = slot.id else { continue }
-            batch.setData(try encoder.encode(slot), forDocument: db.collection(FirestoreCollections.timeSlots).document(id))
+            writes.append((db.collection(FirestoreCollections.timeSlots).document(id), try encoder.encode(slot)))
         }
-        try await batch.commit()
+        // A Firestore batch holds at most 500 writes.
+        for start in stride(from: 0, to: writes.count, by: 400) {
+            let batch = db.batch()
+            for (document, data) in writes[start..<min(start + 400, writes.count)] {
+                batch.setData(data, forDocument: document)
+            }
+            try await batch.commit()
+        }
     }
 
     // MARK: Saved

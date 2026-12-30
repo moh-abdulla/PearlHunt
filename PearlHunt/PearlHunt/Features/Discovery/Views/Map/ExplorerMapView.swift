@@ -160,6 +160,8 @@ struct ExplorerMapView: View {
                 location.setSearchedArea(nil)
             }
             .padding(.horizontal, PHSpacing.l)
+            // The map stays full screen on iPad, but the search field doesn't stretch across it.
+            .frame(maxWidth: PHLayout.readableWidth)
 
             CategoryChipRow(categories: DiscoverCategory.mapChips, selected: category) { chip in
                 withAnimation(.snappy) {
@@ -168,6 +170,7 @@ struct ExplorerMapView: View {
                     showNoActivities = false
                 }
             }
+            .frame(maxWidth: PHLayout.readableWidth)
 
             if showSearchThisArea {
                 Button(action: searchThisArea) {
@@ -175,7 +178,7 @@ struct ExplorerMapView: View {
                         .font(.phCallout)
                         .foregroundStyle(.white)
                         .padding(.horizontal, 16)
-                        .frame(minHeight: 38)
+                        .frame(minHeight: 44)
                         .background(Color(hex: 0x1E1A18), in: Capsule())
                         .shadow(color: .black.opacity(0.15), radius: 6, y: 2)
                 }
@@ -251,7 +254,7 @@ struct ExplorerMapView: View {
         withAnimation(.snappy) { showNearList = true }
     }
 
-    /// Works out results for the part of the map on screen; distances are measured from its centre.
+    /// Works out results for the part of the map on screen; distances stay measured from the explorer.
     private func searchThisArea() {
         resultsCentre = region.center
         showSearchThisArea = false
@@ -273,7 +276,7 @@ struct ExplorerMapView: View {
         withAnimation(.smooth) { position = .region(wider) }
     }
 
-    /// Moves the map to a typed area; distances are then measured from there.
+    /// Moves the map to a typed area; distances stay measured from the explorer.
     private func searchArea() async {
         let text = areaText.trimmingCharacters(in: .whitespaces)
         guard !text.isEmpty, let place = await PlaceSuggestions.search(text) else { return }

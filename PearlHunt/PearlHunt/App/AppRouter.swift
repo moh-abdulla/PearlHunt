@@ -20,7 +20,7 @@ struct AppRouter: View {
         }
         #if DEBUG
         // Test accounts (debug builds only) use made-up emails, so they skip verification.
-        if DevTestAccounts.isTestEmail(user.email) { return false }
+        if DevTestAccounts.isTestEmail(user.email) || DevTestAccounts.isDemoEmail(user.email) { return false }
         #endif
         return true
     }
@@ -41,6 +41,7 @@ struct AppRouter: View {
             case .signedOut:
                 // F5 (Hadi): log in / sign up with password reset and friendly errors.
                 SimpleAuthView()
+                    .phAdaptiveWidth(560)
             case .signedIn(let user):
                 // F5 (Hadi): first time with "Continue with Apple" → choose account type and set up the profile.
                 if session.needsProfileSetup {
@@ -48,9 +49,11 @@ struct AppRouter: View {
                 // F5 (Hadi): new accounts verify their email once, right after signing up.
                 } else if needsEmailVerification {
                     VerificationPendingView()
+                        .phAdaptiveWidth(560)
                 } else if needsProviderApproval(user) {
                     // F5: providers wait for an admin to approve their business (F9 approves).
                     ProviderPendingView()
+                        .phAdaptiveWidth(560)
                         .environment(reviewsStore)
                 } else {
                     RoleTabView(role: user.role)

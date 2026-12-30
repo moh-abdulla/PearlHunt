@@ -63,6 +63,7 @@ struct AuthFormField<Field: Hashable>: View {
                         Image(systemName: isRevealed ? "eye.slash" : "eye")
                             .foregroundStyle(Color.phInk3)
                             .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(isRevealed ? "Hide password" : "Show password")

@@ -5,6 +5,8 @@ import Observation
 @Observable
 final class BookingFlowViewModel {
     let activityId: String
+    // the button on the last screen, ex: "Back to activity", or "Back to my bookings" for Book again
+    let finishTitle: String
  
     private(set) var activity: BookableActivity?
     private(set) var slots: [TimeSlot] = []
@@ -35,8 +37,9 @@ final class BookingFlowViewModel {
     // set by the first booking screen, so the last screen can close the whole flow
     @ObservationIgnored var onFinish: () -> Void = {}
  
-    init(activityId: String) {
+    init(activityId: String, finishTitle: String = "Back to activity") {
         self.activityId = activityId
+        self.finishTitle = finishTitle
     }
  
     func load() async {
@@ -83,6 +86,35 @@ final class BookingFlowViewModel {
     var totalText: String {
         totalPrice.bhdText
     }
+
+    // pay at venue is 50% by card now, the rest on the day. it follows the cancellation policy,
+    // so if they don't show up the provider keeps it
+    var depositAmount: Double {
+        CancellationPolicy.deposit(for: totalPrice)
+    }
+
+    var depositText: String {
+        depositAmount.bhdText
+    }
+
+    var restAtVenueText: String {
+        (totalPrice - depositAmount).bhdText
+    }
+
+    // what's charged when they book: everything by card, or the deposit for pay at venue
+    var amountToPayNow: Double {
+        paymentMethod == .cardSimulated ? totalPrice : depositAmount
+    }
+
+    var amountToPayNowText: String {
+        amountToPayNow.bhdText
+    }
+
+    // a card is needed to pay, or for the waitlist to charge the deposit if a spot opens.
+    // free activities have nothing to charge
+    var needsCard: Bool {
+        isWaitlist ? depositAmount > 0 : amountToPayNow > 0
+    }
  
     func selectDay(_ day: Date) {
         selectedDay = day
@@ -98,31 +130,25 @@ final class BookingFlowViewModel {
         }
     }
  
-    //before confirming
-    // warns before booking if the activity is too close to cancel later
-    var cancellationNotice: String? {
-        guard let start = selectedSlot?.startDate else { return nil }
-        let timeLeft = start.timeIntervalSinceNow
-        if timeLeft < CancellationPolicy.graceMinimumNotice {
-            return "This activity starts in less than 24 hours, so it can't be cancelled once booked."
-        }
-        if timeLeft < CancellationPolicy.cutoff {
-            return "This activity starts in less than 48 hours. You can cancel for free for 1 hour after booking, then not at all."
-        }
-        return nil
-    }
- 
     var confirmTitle: String {
-        paymentMethod == .cardSimulated ? "Pay \(totalText)?" : "Confirm booking?"
+        if paymentMethod == .cardSimulated { return "Pay \(totalText)?" }
+        return depositAmount > 0 ? "Pay \(depositText) deposit?" : "Confirm booking?"
     }
  
     var confirmMessage: String {
         guard let activity, let slot = selectedSlot else { return "" }
         let what = summaryLine(activity: activity, slot: slot)
         if paymentMethod == .cardSimulated {
-            return "\(what)\n\nYour card ending \(cardNumber.filter(\.isNumber).suffix(4)) will be charged \(totalText). This is a demo, so no real money is taken."
+            return "\(what)\n\nYour card ending \(cardLast4) will be charged \(totalText). This is a demo, so no real money is taken."
         }
-        return "\(what)\n\nYou'll pay \(totalText) at the venue."
+        if depositAmount > 0 {
+            return "\(what)\n\nYour card ending \(cardLast4) will be charged a \(depositText) deposit now, and you pay the other \(restAtVenueText) at the venue. If you don't show up, the deposit isn't refunded. This is a demo, so no real money is taken."
+        }
+        return "\(what)\n\nThis activity is free, so there's nothing to pay."
+    }
+
+    private var cardLast4: String {
+        String(cardNumber.filter(\.isNumber).suffix(4))
     }
  
     // where you'll be in line if you join now
@@ -132,7 +158,11 @@ final class BookingFlowViewModel {
  
     var waitlistMessage: String {
         guard let activity, let slot = selectedSlot else { return "" }
-        return "\(summaryLine(activity: activity, slot: slot))\n\nYou'll be #\(nextWaitlistPosition) in line. Nothing is charged now."
+        let line = summaryLine(activity: activity, slot: slot)
+        if depositAmount > 0 {
+            return "\(line)\n\nYou'll be #\(nextWaitlistPosition) in line. Nothing is charged now. If you get a spot, a \(depositText) deposit is charged to your card ending \(cardLast4) and you pay the rest at the venue."
+        }
+        return "\(line)\n\nYou'll be #\(nextWaitlistPosition) in line. Nothing is charged now."
     }
  
     private func summaryLine(activity: BookableActivity, slot: TimeSlot) -> String {
@@ -195,7 +225,8 @@ final class BookingFlowViewModel {
         guard let activity, let slot = selectedSlot, let slotId = slot.id else { return }
  
         let isCard = paymentMethod == .cardSimulated
-        if isCard && !validateCard() { return }
+        let usesCard = needsCard
+        if usesCard && !validateCard() { return }
  
         isBooking = true
         defer { isBooking = false }
@@ -205,17 +236,22 @@ final class BookingFlowViewModel {
             return
         }
  
-        // pretend to process the card payment
-        if isCard {
+        // pretend to process the card payment or the deposit
+        if usesCard {
             try? await Task.sleep(for: .seconds(1.5))
         }
  
         var booking = makeBooking(user: user, userId: userId, activity: activity,
                                   slot: slot, slotId: slotId, status: .confirmed)
         booking.paymentMethod = paymentMethod
-        booking.paymentStatus = isCard ? .paid : .dueAtVenue
-        booking.cardLast4 = isCard ? String(cardNumber.filter(\.isNumber).suffix(4)) : nil
-        booking.paidAt = isCard ? .now : nil
+        if isCard {
+            booking.paymentStatus = .paid
+        } else {
+            booking.paymentStatus = usesCard ? .depositPaid : .dueAtVenue
+            booking.depositAmount = usesCard ? depositAmount : nil
+        }
+        booking.cardLast4 = usesCard ? cardLast4 : nil
+        booking.paidAt = usesCard ? .now : nil
         booking.confirmedAt = .now
  
         do {
@@ -233,6 +269,7 @@ final class BookingFlowViewModel {
             return
         }
         guard let activity, let slot = selectedSlot, let slotId = slot.id else { return }
+        if needsCard && !validateCard() { return }
  
         isBooking = true
         defer { isBooking = false }
@@ -242,9 +279,12 @@ final class BookingFlowViewModel {
             return
         }
  
+        // nothing is charged now. the card is saved so the deposit can be charged if a spot opens
         var entry = makeBooking(user: user, userId: userId, activity: activity,
                                 slot: slot, slotId: slotId, status: .waitlisted)
         entry.paymentStatus = .notCharged
+        entry.cardLast4 = needsCard ? cardLast4 : nil
+        entry.depositAmount = needsCard ? depositAmount : nil
  
         do {
             let saved = try await service.joinWaitlist(entry)

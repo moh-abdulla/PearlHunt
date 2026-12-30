@@ -32,11 +32,6 @@ struct DiscoveryHomeView: View {
             .task {
                 if store.phase == .idle { await store.load(for: session.currentUser) }
             }
-            // Coming back from a booking (F3): pick up the new spot counts for "Popular this week".
-            .onAppear {
-                guard store.phase == .loaded else { return }
-                Task { await store.refreshSlots() }
-            }
             .navigationDestination(for: DiscoveryRoute.self) { $0.destination }
         }
     }
@@ -107,21 +102,27 @@ struct DiscoveryHomeView: View {
                 NavigationLink("See all", value: DiscoveryRoute.category(nil))
                     .font(.phSubhead)
                     .foregroundStyle(Color.phBrand)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
             }
             .padding(.horizontal, PHSpacing.l)
             .padding(.top, PHSpacing.xs)
 
+            // One card per row on iPhone; two side by side when there's room (iPad).
             let booked = store.bookedThisWeek
-            ForEach(store.popular) { listing in
-                NavigationLink(value: DiscoveryRoute.detail(listing.id ?? "")) {
-                    PopularActivityCard(listing: listing, isSaved: store.isSaved(listing),
-                                        bookedThisWeek: booked[listing.id ?? ""] ?? 0) {
-                        Task { await store.toggleSaved(listing) }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 320), spacing: PHSpacing.m, alignment: .top)],
+                      spacing: PHSpacing.m) {
+                ForEach(store.popular) { listing in
+                    NavigationLink(value: DiscoveryRoute.detail(listing.id ?? "")) {
+                        PopularActivityCard(listing: listing, isSaved: store.isSaved(listing),
+                                            bookedThisWeek: booked[listing.id ?? ""] ?? 0) {
+                            Task { await store.toggleSaved(listing) }
+                        }
                     }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
-                .padding(.horizontal, PHSpacing.l)
             }
+            .padding(.horizontal, PHSpacing.l)
         }
     }
 
@@ -150,7 +151,7 @@ struct DiscoveryHomeView: View {
                             .font(.phCallout)
                             .foregroundStyle(Color.phInk)
                             .padding(.horizontal, 16)
-                            .frame(minHeight: 40)
+                            .frame(minHeight: 44)
                             .background(Color.phSurface, in: Capsule())
                             .overlay(Capsule().strokeBorder(Color.phLine, lineWidth: 1))
                     }
@@ -217,6 +218,8 @@ struct RecommendedCard: View {
                     Label("View saved activities (\(store.savedIds.count))", systemImage: "heart")
                         .font(.system(.footnote, design: .rounded, weight: .semibold))
                         .foregroundStyle(Color.phBrand)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                 }
             }
         }

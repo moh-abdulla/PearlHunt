@@ -17,8 +17,8 @@ final class DiscoveryStore {
     private(set) var slots: [ListingSlot] = []
     private(set) var savedIds: [String] = []
 
-    /// The point distances are measured from: the explorer's location, the area they set
-    /// manually, or an area they searched on the Map. Set by `ExplorerLocation`.
+    /// The point distances are measured from: the explorer's location or the area they set
+    /// manually. Set by `ExplorerLocation`.
     var origin: CLLocationCoordinate2D?
 
     private var uid: String?
@@ -33,6 +33,7 @@ final class DiscoveryStore {
             // Listings first: on the very first load this also writes the sample catalog and its sessions.
             listings = Self.removingDuplicates(try await service.fetchApprovedListings())
             slots = try await service.fetchUpcomingSlots()
+            slotsLoadedAt = .now
             if let uid {
                 savedIds = (try? await service.fetchSavedIds(uid: uid)) ?? savedIds
             }
@@ -107,11 +108,16 @@ final class DiscoveryStore {
     }
 
     /// Reloads sessions so "Popular this week" and spots left include the newest bookings.
+    /// At most once a minute, so going back and forth to Discover doesn't re-read every session.
     func refreshSlots() async {
+        guard Date.now.timeIntervalSince(slotsLoadedAt) > 60 else { return }
         if let latest = try? await service.fetchUpcomingSlots() {
             slots = latest
+            slotsLoadedAt = .now
         }
     }
+
+    @ObservationIgnored private var slotsLoadedAt = Date.distantPast
 
     /// "Featured today": one of the five best-rated activities that has a photo, changing each day.
     var featured: Listing? {

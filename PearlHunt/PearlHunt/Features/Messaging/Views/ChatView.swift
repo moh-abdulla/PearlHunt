@@ -67,6 +67,8 @@ struct ChatView: View {
             messagesList
             bottomBar
         }
+        // iPad: keep the conversation in a readable column instead of bubbles on opposite screen edges.
+        .phAdaptiveWidth()
         .background(Color.phBackground.ignoresSafeArea())
         .overlay(alignment: .bottom) {
             if let toast = store.toastMessage {
@@ -535,7 +537,7 @@ struct ChatView: View {
                 Image(systemName: "photo")
                     .font(.system(size: 17))
                     .foregroundStyle(Color.primary)
-                    .frame(width: 38, height: 38)
+                    .frame(width: 44, height: 44)
                     .background(Color(UIColor.secondarySystemGroupedBackground), in: Circle())
                     .overlay(Circle().stroke(Color.secondary.opacity(0.2), lineWidth: 1))
                     .frame(width: 44, height: 44)        // Apple's minimum tap size
@@ -548,8 +550,12 @@ struct ChatView: View {
                 .font(.subheadline)
                 .lineLimit(1...5)
                 .focused($isInputFocused)
+                .padding(.vertical, 4)
+                .frame(minHeight: 44)
                 .padding(.horizontal, 14)
-                .padding(.vertical, 10)
+                // Tapping anywhere on the pill starts typing, not only on the text line.
+                .contentShape(Capsule())
+                .onTapGesture { isInputFocused = true }
                 .background(Color(UIColor.secondarySystemGroupedBackground), in: Capsule())
                 .overlay(Capsule().stroke(Color.secondary.opacity(0.2), lineWidth: 1))
 
@@ -557,7 +563,7 @@ struct ChatView: View {
                 Image(systemName: store.editingMessage == nil ? "paperplane.fill" : "checkmark")
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(.white)
-                    .frame(width: 38, height: 38)
+                    .frame(width: 44, height: 44)
                     .background(canSend ? Color.phBrand : Color.phBrand.opacity(0.4), in: Circle())
                     .frame(width: 44, height: 44)        // Apple's minimum tap size
                     .contentShape(Rectangle())
