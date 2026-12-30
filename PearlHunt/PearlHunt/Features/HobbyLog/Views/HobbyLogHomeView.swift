@@ -36,7 +36,7 @@ struct HobbyLogHomeView: View {
                             .font(.phCallout)
                             .foregroundStyle(Color.phInk)
                             .padding(.horizontal, PHSpacing.s)
-                            .frame(minHeight: 36)
+                            .frame(minHeight: 44)
                             .background(Color.phSurface, in: Capsule())
                             .overlay(Capsule().strokeBorder(Color.phLine))
                     }

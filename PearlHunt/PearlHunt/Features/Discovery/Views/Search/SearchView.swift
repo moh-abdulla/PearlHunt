@@ -87,6 +87,9 @@ struct SearchView: View {
             }
             .padding(.horizontal, 14)
             .frame(minHeight: 48)
+            // Tapping anywhere on the pill starts typing, not only on the text line.
+            .contentShape(Rectangle())
+            .onTapGesture { isFieldFocused = true }
             .background(Color.phSurface, in: RoundedRectangle(cornerRadius: PHRadius.m, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: PHRadius.m, style: .continuous)
@@ -114,6 +117,7 @@ struct SearchView: View {
                                 Text(term).font(.phBody).foregroundStyle(Color.phInk)
                                 Spacer()
                             }
+                            .frame(minHeight: 44)
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
@@ -161,7 +165,7 @@ struct SearchView: View {
                 .font(.phCallout)
                 .foregroundStyle(Color.phInk)
                 .padding(.horizontal, 14)
-                .frame(minHeight: 36)
+                .frame(minHeight: 44)
                 .overlay(RoundedRectangle(cornerRadius: PHRadius.s, style: .continuous).strokeBorder(Color.phInk, lineWidth: 1.5))
         }
         .padding(.top, PHSpacing.xxs)
@@ -203,7 +207,7 @@ struct SearchView: View {
                     .font(.phCallout)
                     .foregroundStyle(model.filters.isEmpty ? Color.phInk : .white)
                     .padding(.horizontal, 16)
-                    .frame(minHeight: 40)
+                    .frame(minHeight: 44)
                     .background(model.filters.isEmpty ? Color.phSurface : Color.phInk, in: Capsule())
                     .overlay(Capsule().strokeBorder(model.filters.isEmpty ? Color.phLine : .clear))
             }
@@ -216,7 +220,7 @@ struct SearchView: View {
                 .font(.phCallout)
                 .foregroundStyle(Color.phInk)
                 .padding(.horizontal, 16)
-                .frame(minHeight: 40)
+                .frame(minHeight: 44)
                 .background(Color.phSurface, in: Capsule())
                 .overlay(Capsule().strokeBorder(Color.phLine))
             }
@@ -238,7 +242,7 @@ struct SearchView: View {
                             .font(.phCallout)
                             .foregroundStyle(Color.phInk)
                             .padding(.horizontal, 14)
-                            .frame(minHeight: 38)
+                            .frame(minHeight: 44)
                             .background(Color.phSurface, in: Capsule())
                             .overlay(Capsule().strokeBorder(Color.phLine))
                         }

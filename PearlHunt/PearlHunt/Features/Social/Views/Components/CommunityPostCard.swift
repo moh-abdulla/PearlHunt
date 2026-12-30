@@ -152,10 +152,12 @@ struct F8PostCard: View {
                         : Color.phInk
                     )
                     .font(.system(size: 13))
-                    .frame(minHeight: 44)
+                    .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(liked ? "Unlike" : "Like")
+                .accessibilityValue("\(post.likes + post.likedBy.count) likes")
 
                 Button(action: onComment) {
 

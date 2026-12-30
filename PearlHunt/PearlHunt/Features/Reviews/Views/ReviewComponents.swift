@@ -343,7 +343,7 @@ struct ReviewFilterChip: View {
                     : Color.phInk
                 )
                 .padding(.horizontal, 16)
-                .frame(height: 36)
+                .frame(height: 44)
                 .background(
                     isSelected
                     ? Color.phInk

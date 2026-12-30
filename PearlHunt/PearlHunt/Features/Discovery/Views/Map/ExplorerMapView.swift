@@ -178,7 +178,7 @@ struct ExplorerMapView: View {
                         .font(.phCallout)
                         .foregroundStyle(.white)
                         .padding(.horizontal, 16)
-                        .frame(minHeight: 38)
+                        .frame(minHeight: 44)
                         .background(Color(hex: 0x1E1A18), in: Capsule())
                         .shadow(color: .black.opacity(0.15), radius: 6, y: 2)
                 }

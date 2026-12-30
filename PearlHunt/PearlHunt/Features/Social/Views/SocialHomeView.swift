@@ -279,7 +279,7 @@ private struct F8CommunityContent: View {
                     : Color.phInk2
                 )
                 .frame(maxWidth: .infinity)
-                .frame(height: 36)
+                .frame(height: 44)
                 // The whole segment is tappable, not just the word.
                 .contentShape(Rectangle())
                 .background {

@@ -80,6 +80,9 @@ struct ActivityMapPin: View {
                 .frame(width: size * 0.42, height: size * 0.36)
         }
         .shadow(color: .black.opacity(0.25), radius: 3, y: 2)
+        // The drawn pin is 36 pt; the tap area is at least 44.
+        .frame(minWidth: 44, minHeight: 44)
+        .contentShape(Rectangle())
         .animation(.spring(duration: 0.25), value: isSelected)
     }
 }
@@ -92,7 +95,7 @@ struct ClusterBubble: View {
         Text("\(count)")
             .font(.system(.subheadline, design: .rounded, weight: .bold))
             .foregroundStyle(.white)
-            .frame(width: 40, height: 40)
+            .frame(width: 44, height: 44)
             .background(Color(hex: 0xC8102E), in: Circle())
             .overlay(Circle().strokeBorder(.white, lineWidth: 2.5))
             .shadow(color: .black.opacity(0.25), radius: 3, y: 2)
@@ -164,12 +167,14 @@ struct MapSearchField: View {
     @Binding var text: String
     let onSubmit: () -> Void
     let onClear: () -> Void
+    @FocusState private var isFocused: Bool
 
     var body: some View {
         HStack(spacing: PHSpacing.xs) {
             Image(systemName: "magnifyingglass").foregroundStyle(Color.phInk2)
             TextField("Search an area…", text: $text)
                 .font(.phBody)
+                .focused($isFocused)
                 .foregroundStyle(Color.phInk)
                 .submitLabel(.search)
                 .autocorrectionDisabled()
@@ -187,6 +192,9 @@ struct MapSearchField: View {
         }
         .padding(.horizontal, 14)
         .frame(minHeight: 48)
+        // Tapping anywhere on the pill starts typing, not only on the text line.
+        .contentShape(Rectangle())
+        .onTapGesture { isFocused = true }
         .background(Color.phSurface, in: RoundedRectangle(cornerRadius: PHRadius.m, style: .continuous))
         .shadow(color: .black.opacity(0.08), radius: 8, y: 2)
     }

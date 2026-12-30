@@ -254,7 +254,7 @@ private struct CardButton: View {
                 .foregroundStyle(foreground)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
-                .frame(maxWidth: .infinity, minHeight: 40)
+                .frame(maxWidth: .infinity, minHeight: 44)
                 .background(background, in: RoundedRectangle(cornerRadius: PHRadius.s, style: .continuous))
                 .overlay {
                     if !isPrimary && !isDestructive {

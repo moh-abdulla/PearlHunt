@@ -27,6 +27,8 @@ struct FiltersSheet: View {
                 }
                 .font(.phSubhead)
                 .foregroundStyle(Color.phBrand)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
             }
             .padding(.horizontal, PHSpacing.l)
             .padding(.top, PHSpacing.l)

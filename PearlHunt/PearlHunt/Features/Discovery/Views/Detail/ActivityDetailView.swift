@@ -211,7 +211,7 @@ struct ProviderSummaryCard: View {
                     .font(.phCallout)
                     .foregroundStyle(Color.phInk)
                     .padding(.horizontal, 14)
-                    .frame(minHeight: 36)
+                    .frame(minHeight: 44)
                     .overlay(RoundedRectangle(cornerRadius: PHRadius.s, style: .continuous).strokeBorder(Color.phInk, lineWidth: 1.5))
             }
             .buttonStyle(.plain)

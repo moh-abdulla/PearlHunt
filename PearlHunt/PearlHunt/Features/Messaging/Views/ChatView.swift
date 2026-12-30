@@ -497,8 +497,12 @@ struct ChatView: View {
                 .font(.subheadline)
                 .lineLimit(1...5)
                 .focused($isInputFocused)
+                .padding(.vertical, 4)
+                .frame(minHeight: 44)
                 .padding(.horizontal, 14)
-                .padding(.vertical, 10)
+                // Tapping anywhere on the pill starts typing, not only on the text line.
+                .contentShape(Capsule())
+                .onTapGesture { isInputFocused = true }
                 .background(Color(UIColor.secondarySystemGroupedBackground), in: Capsule())
                 .overlay(Capsule().stroke(Color.secondary.opacity(0.2), lineWidth: 1))
 

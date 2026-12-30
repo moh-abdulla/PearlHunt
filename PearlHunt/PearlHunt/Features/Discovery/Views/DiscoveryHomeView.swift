@@ -32,11 +32,6 @@ struct DiscoveryHomeView: View {
             .task {
                 if store.phase == .idle { await store.load(for: session.currentUser) }
             }
-            // Coming back from a booking (F3): pick up the new spot counts for "Popular this week".
-            .onAppear {
-                guard store.phase == .loaded else { return }
-                Task { await store.refreshSlots() }
-            }
             .navigationDestination(for: DiscoveryRoute.self) { $0.destination }
         }
     }
@@ -107,6 +102,8 @@ struct DiscoveryHomeView: View {
                 NavigationLink("See all", value: DiscoveryRoute.category(nil))
                     .font(.phSubhead)
                     .foregroundStyle(Color.phBrand)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
             }
             .padding(.horizontal, PHSpacing.l)
             .padding(.top, PHSpacing.xs)
@@ -154,7 +151,7 @@ struct DiscoveryHomeView: View {
                             .font(.phCallout)
                             .foregroundStyle(Color.phInk)
                             .padding(.horizontal, 16)
-                            .frame(minHeight: 40)
+                            .frame(minHeight: 44)
                             .background(Color.phSurface, in: Capsule())
                             .overlay(Capsule().strokeBorder(Color.phLine, lineWidth: 1))
                     }

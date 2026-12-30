@@ -733,7 +733,7 @@ struct ReviewsHomeView: View {
                 ))
                 .foregroundStyle(Color.phInk)
                 .padding(.horizontal, 14)
-                .frame(height: 36)
+                .frame(height: 44)
                 .background(
                     Color.phSurface,
                     in: RoundedRectangle(
