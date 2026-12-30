@@ -93,7 +93,7 @@ struct F8PostCard: View {
 
                     Image(systemName: "ellipsis")
                         .foregroundStyle(Color.phInk)
-                        .frame(width: 34, height: 38)
+                        .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)

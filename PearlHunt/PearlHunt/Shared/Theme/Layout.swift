@@ -59,6 +59,9 @@ private struct PHAdaptiveWidth: ViewModifier {
             content
                 // Text starts a step larger on the bigger screen but still follows the user's setting.
                 .dynamicTypeSize(.xLarge ... .accessibility5)
+                // Bigger icons and controls (toolbar buttons, segmented pickers) for fingers on a big screen.
+                .imageScale(.large)
+                .controlSize(.large)
                 // Lists use the app background too, so the column doesn't show as a stripe.
                 .scrollContentBackground(.hidden)
                 .frame(maxWidth: maxWidth)

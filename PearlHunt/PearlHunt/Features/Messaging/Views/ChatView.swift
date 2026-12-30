@@ -486,7 +486,7 @@ struct ChatView: View {
                 Image(systemName: "photo")
                     .font(.system(size: 17))
                     .foregroundStyle(Color.primary)
-                    .frame(width: 38, height: 38)
+                    .frame(width: 44, height: 44)
                     .background(Color(UIColor.secondarySystemGroupedBackground), in: Circle())
                     .overlay(Circle().stroke(Color.secondary.opacity(0.2), lineWidth: 1))
             }
@@ -506,7 +506,7 @@ struct ChatView: View {
                 Image(systemName: "paperplane.fill")
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(.white)
-                    .frame(width: 38, height: 38)
+                    .frame(width: 44, height: 44)
                     .background(canSend ? Color.phBrand : Color.phBrand.opacity(0.4), in: Circle())
             }
             .disabled(!canSend)

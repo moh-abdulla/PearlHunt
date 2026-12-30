@@ -494,7 +494,7 @@ private struct F8CommentsContent: View {
                     .accessibilityLabel(model.liked(comment) ? "Unlike comment" : "Like comment")
                 Button { openOptions(comment) } label: {
                     Image(systemName: "ellipsis").foregroundStyle(Color.phInk)
-                        .frame(width: 28, height: 36).contentShape(Rectangle())
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityLabel("Comment options")
             }
             }
