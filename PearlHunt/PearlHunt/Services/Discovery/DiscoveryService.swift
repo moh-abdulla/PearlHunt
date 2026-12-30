@@ -37,25 +37,78 @@ struct DiscoveryService {
     /// Booking (F3) reads an activity's later sessions itself.
     static let sessionWindow: TimeInterval = 21 * 24 * 60 * 60
 
-    /// Sessions in the next three weeks, for every listing. Sample sessions in that window are
-    /// topped up as the days roll on; sessions already saved (and their bookings) are left alone.
-    func fetchUpcomingSlots() async throws -> [ListingSlot] {
+    /// Sessions in the next three weeks, for every listing, kept live: after the first read
+    /// Firestore only charges for sessions that change (new bookings, new sessions), instead of
+    /// every session again each time Discover reloads. `onChange` also says whether the snapshot
+    /// came from the device's cache. Stop it with `remove()` on the returned registration.
+    func listenToUpcomingSlots(
+        onChange: @escaping ([ListingSlot], _ isFromCache: Bool) -> Void,
+        onError: @escaping () -> Void
+    ) -> ListenerRegistration {
         let windowEnd = Date.now.addingTimeInterval(Self.sessionWindow)
-        let snapshot = try await db.collection(FirestoreCollections.timeSlots)
+        return db.collection(FirestoreCollections.timeSlots)
             .whereField("startDate", isGreaterThan: Timestamp(date: .now))
             .whereField("startDate", isLessThan: Timestamp(date: windowEnd))
-            .getDocuments()
-        var slots = snapshot.documents.compactMap { try? $0.data(as: ListingSlot.self) }
-        let savedIds = Set(snapshot.documents.map(\.documentID))
-        let missing = ExplorerCatalog.make().slots.filter {
+            .addSnapshotListener { snapshot, error in
+                guard let snapshot else {
+                    if let error { print("[Discovery] sessions listener error:", error.localizedDescription) }
+                    onError()
+                    return
+                }
+                let slots = snapshot.documents.compactMap { try? $0.data(as: ListingSlot.self) }
+                onChange(slots.sorted { $0.startDate < $1.startDate }, snapshot.metadata.isFromCache)
+            }
+    }
+
+    /// Writes the sample sessions in the next three weeks that aren't in Firestore yet, as the
+    /// days roll on; sessions already saved (and their bookings) are left alone. The listener
+    /// picks the new sessions up. Best effort: if another phone wrote the same sessions first,
+    /// the security rules refuse the overwrite, and Discover should still load.
+    func topUpCatalogSlots(existing: [ListingSlot]) async {
+        let windowEnd = Date.now.addingTimeInterval(Self.sessionWindow)
+        let savedIds = Set(existing.compactMap(\.id))
+        await writeCatalogSlots(ExplorerCatalog.make().slots.filter {
             $0.startDate < windowEnd && !savedIds.contains($0.id ?? "")
+        })
+    }
+
+    /// The same top-up when Discover reads `listingStats`: only sample sessions later than the
+    /// newest one the stats already list. Rewriting an existing session would reset its bookings,
+    /// and the stats can lag a few seconds behind, so earlier sessions are never touched.
+    func topUpCatalogSlots(stats: [String: ListingStats]) async {
+        let windowEnd = Date.now.addingTimeInterval(Self.sessionWindow)
+        await writeCatalogSlots(ExplorerCatalog.make().slots.filter { slot in
+            guard slot.startDate < windowEnd, let sessions = stats[slot.activityId]?.sessions else { return false }
+            return slot.startDate > (sessions.map(\.start).max() ?? .distantPast)
+        })
+    }
+
+    private func writeCatalogSlots(_ slots: [ListingSlot]) async {
+        guard !slots.isEmpty else { return }
+        try? await writeCatalog(ExplorerCatalog.Bundle(listings: [], slots: slots))
+    }
+
+    // MARK: Listing stats (Cloud Functions)
+
+    /// Every listing's rating and next three weeks of sessions from `listingStats`, kept live.
+    /// About one read per listing instead of one per session and review. The documents are
+    /// written only by Cloud Functions (`firebase/functions`); see `ListingStats`.
+    func listenToListingStats(
+        onChange: @escaping ([String: ListingStats], _ isFromCache: Bool) -> Void,
+        onError: @escaping () -> Void
+    ) -> ListenerRegistration {
+        db.collection(FirestoreCollections.listingStats).addSnapshotListener { snapshot, error in
+            guard let snapshot else {
+                if let error { print("[Discovery] listing stats listener error:", error.localizedDescription) }
+                onError()
+                return
+            }
+            var stats: [String: ListingStats] = [:]
+            for document in snapshot.documents {
+                stats[document.documentID] = ListingStats(document.data())
+            }
+            onChange(stats, snapshot.metadata.isFromCache)
         }
-        // Best effort: if another phone wrote the same sessions first, the security rules refuse
-        // the overwrite, and Discover should still load.
-        if !missing.isEmpty, (try? await writeCatalog(ExplorerCatalog.Bundle(listings: [], slots: missing))) != nil {
-            slots += missing
-        }
-        return slots.sorted { $0.startDate < $1.startDate }
     }
 
     private func writeCatalog(_ catalog: ExplorerCatalog.Bundle) async throws {
@@ -118,22 +171,33 @@ struct DiscoveryService {
     /// The live star rating of each listing, worked out from its F7 reviews
     /// (`reviews/{listingId}/entries`). It counts the same reviews as the Reviews screen:
     /// deleted reviews and ratings removed by an admin are left out.
+    /// Uses a count + average aggregation per listing, run in parallel, so each listing costs
+    /// one Firestore read (per 1,000 reviews) instead of one read per review.
     /// Listings whose reviews couldn't be read are missing from the result.
     func fetchRatings(listingIds: [String]) async -> [String: ListingRating] {
-        var ratings: [String: ListingRating] = [:]
-        for id in listingIds {
-            guard let snapshot = try? await db.collection(FirestoreCollections.reviews)
-                .document(id).collection("entries")
+        let reviews = db.collection(FirestoreCollections.reviews)
+        let average = AggregateField.average("rating")
+        let queries = listingIds.map { id in
+            (id, reviews.document(id).collection("entries")
                 .whereField("isDeleted", isEqualTo: false)
-                .getDocuments() else { continue }
-            let stars = snapshot.documents.compactMap { document -> Double? in
-                let fields = document.data()
-                guard fields["ratingRemoved"] as? Bool != true else { return nil }
-                return (fields["rating"] as? NSNumber)?.doubleValue
-            }
-            ratings[id] = ListingRating(stars: stars)
+                .whereField("ratingRemoved", isEqualTo: false)
+                .aggregate([AggregateField.count(), average]))
         }
-        return ratings
+        return await withTaskGroup(of: (String, ListingRating)?.self) { group in
+            for (id, query) in queries {
+                group.addTask {
+                    guard let snapshot = try? await query.getAggregation(source: .server) else { return nil }
+                    let count = snapshot.count.intValue
+                    let stars = (snapshot.get(average) as? NSNumber)?.doubleValue ?? 0
+                    return (id, ListingRating(average: count == 0 ? 0 : stars, count: count))
+                }
+            }
+            var ratings: [String: ListingRating] = [:]
+            for await case let (id, rating)? in group {
+                ratings[id] = rating
+            }
+            return ratings
+        }
     }
 }
 
@@ -142,8 +206,41 @@ struct ListingRating: Equatable {
     let average: Double
     let count: Int
 
-    init(stars: [Double]) {
-        count = stars.count
-        average = stars.isEmpty ? 0 : stars.reduce(0, +) / Double(stars.count)
+}
+
+/// One listing's summary from `listingStats/{listingId}`, kept up to date by Cloud Functions
+/// when its sessions are booked or changed (F2 / F3) and when its reviews change (F7).
+struct ListingStats {
+    struct Session {
+        let id: String
+        let start: Date
+        let end: Date
+        let capacity: Int
+        let booked: Int
+        let waitlist: Int
+    }
+
+    /// Nil until a function has counted the listing's reviews.
+    let rating: ListingRating?
+    /// Sessions in the next three weeks; nil until a function has summarised them.
+    let sessions: [Session]?
+
+    init(_ fields: [String: Any]) {
+        if let count = (fields["reviewCount"] as? NSNumber)?.intValue {
+            rating = ListingRating(average: (fields["rating"] as? NSNumber)?.doubleValue ?? 0, count: count)
+        } else {
+            rating = nil
+        }
+        sessions = (fields["sessions"] as? [[String: Any]])?.compactMap { session in
+            guard let id = session["id"] as? String,
+                  let start = (session["start"] as? Timestamp)?.dateValue() else { return nil }
+            return Session(
+                id: id, start: start,
+                end: (session["end"] as? Timestamp)?.dateValue() ?? start,
+                capacity: (session["capacity"] as? NSNumber)?.intValue ?? 0,
+                booked: (session["booked"] as? NSNumber)?.intValue ?? 0,
+                waitlist: (session["waitlist"] as? NSNumber)?.intValue ?? 0
+            )
+        }
     }
 }

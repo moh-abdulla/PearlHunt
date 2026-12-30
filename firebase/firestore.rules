@@ -14,6 +14,7 @@ rules_version = '2';
 //     notifications/{id}                 F5  owner reads; anyone signed in can send one (group invites, …)
 //   listings/{id}                        F2  provider writes own; only admins approve / reject
 //   timeSlots/{id}                       F2  provider writes own; bookings only change the counts (F3)
+//   listingStats/{id}                    F1  read-only; kept up to date by Cloud Functions
 //   bookings/{id}                        F3  explorer books for themselves; the activity's provider checks in
 //   bookingRequests/{id}                 F2  explorer asks; the activity's provider accepts / declines
 //   reports/{id}                         F1/F6 shared moderation queue; admins read and close
@@ -179,6 +180,13 @@ service cloud.firestore {
     }
 
     // ───────────────────────────── time slots (F2, booked by F3)
+
+    // Rating, review count and next 3 weeks of sessions per listing, for Discover (F1).
+    // Written only by Cloud Functions (firebase/functions), which bypass these rules.
+    match /listingStats/{listingId} {
+      allow read: if signedIn();
+      allow write: if false;
+    }
 
     match /timeSlots/{slotId} {
       allow read: if signedIn();
