@@ -32,28 +32,41 @@ struct DiscoveryService {
         return listings + outdated
     }
 
-    /// Sessions from now on, for every listing.
+    /// Sessions from now on, for every listing. Sample sessions are topped up so the catalog
+    /// always has six weeks of dates; sessions already saved (and their bookings) are left alone.
     func fetchUpcomingSlots() async throws -> [ListingSlot] {
         let snapshot = try await db.collection(FirestoreCollections.timeSlots)
             .whereField("startDate", isGreaterThan: Timestamp(date: .now))
             .getDocuments()
-        return snapshot.documents
-            .compactMap { try? $0.data(as: ListingSlot.self) }
-            .sorted { $0.startDate < $1.startDate }
+        var slots = snapshot.documents.compactMap { try? $0.data(as: ListingSlot.self) }
+        let savedIds = Set(snapshot.documents.map(\.documentID))
+        let missing = ExplorerCatalog.make().slots.filter { !savedIds.contains($0.id ?? "") }
+        if !missing.isEmpty {
+            try await writeCatalog(ExplorerCatalog.Bundle(listings: [], slots: missing))
+            slots += missing
+        }
+        return slots.sorted { $0.startDate < $1.startDate }
     }
 
     private func writeCatalog(_ catalog: ExplorerCatalog.Bundle) async throws {
-        let batch = db.batch()
         let encoder = Firestore.Encoder()
+        var writes: [(DocumentReference, [String: Any])] = []
         for listing in catalog.listings {
             guard let id = listing.id else { continue }
-            batch.setData(try encoder.encode(listing), forDocument: db.collection(FirestoreCollections.listings).document(id))
+            writes.append((db.collection(FirestoreCollections.listings).document(id), try encoder.encode(listing)))
         }
         for slot in catalog.slots {
             guard let id = slot.id else { continue }
-            batch.setData(try encoder.encode(slot), forDocument: db.collection(FirestoreCollections.timeSlots).document(id))
+            writes.append((db.collection(FirestoreCollections.timeSlots).document(id), try encoder.encode(slot)))
         }
-        try await batch.commit()
+        // A Firestore batch holds at most 500 writes.
+        for start in stride(from: 0, to: writes.count, by: 400) {
+            let batch = db.batch()
+            for (document, data) in writes[start..<min(start + 400, writes.count)] {
+                batch.setData(data, forDocument: document)
+            }
+            try await batch.commit()
+        }
     }
 
     // MARK: Saved
