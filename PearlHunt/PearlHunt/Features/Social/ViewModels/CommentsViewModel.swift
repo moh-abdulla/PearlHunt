@@ -164,31 +164,12 @@ final class F8CommentsViewModel {
     func blockUser(_ comment: F8Comment) {
         guard !savingComment, let user = session.currentUser,
               let uid = user.id, let other = comment.authorID, other != uid else { return }
-        let id = [uid, other].sorted().map {
-            Data($0.utf8).base64EncodedString()
-                .replacingOccurrences(of: "/", with: "_")
-                .replacingOccurrences(of: "+", with: "-")
-        }.joined(separator: ".")
         savingComment = true
         Task { @MainActor in
             defer { savingComment = false }
             do {
-                let snapshot = try await F8FriendsService.read(id)
-                if snapshot.exists {
-                    let relationship = try snapshot.data(as: F8Friendship.self)
-                    guard relationship.memberIDs.contains(uid), relationship.memberIDs.contains(other) else { return }
-                    if relationship.status != "blocked" {
-                        try await F8FriendsService.update(id, fields: [
-                            "status": "blocked", "blockedBy": uid, "statusBeforeBlock": relationship.status
-                        ])
-                    }
-                } else {
-                    try await F8FriendsService.save(F8Friendship(
-                        id: id, memberIDs: [uid, other], senderID: uid, receiverID: other,
-                        senderName: user.fullName, receiverName: comment.authorName,
-                        status: "blocked", createdAt: .now, blockedBy: uid, statusBeforeBlock: "none"
-                    ))
-                }
+                BlockList.shared.start(uid: uid)
+                try await BlockList.shared.block(other)
                 guard userID == uid else { return }
                 blockedIDs.insert(other)
                 onBlocked(other)
@@ -288,7 +269,7 @@ final class F8CommentsViewModel {
 
         comments.filter { comment in
 
-            if let author = comment.authorID, blockedIDs.contains(author) { return false }
+            if let author = comment.authorID, blockedIDs.contains(author) || BlockList.shared.isBlocked(author) { return false }
             return comment.isDeleted || comment.reportCount < f8ReportLimit
             || isMine(comment)
             || (

@@ -23,6 +23,7 @@ rules_version = '2';
 //   communityPosts/{id} (+likes, comments, reports)  F8  author edits own; likes/reports one per user
 //   conversations/{id} (+messages)       F6  members only
 //   dataRequests/{id}                    F5  owner creates; admins read
+//   usernames/{username}                 F5  anyone can look one up (login); owner claims / gives it up
 //
 // Sample data the app writes by itself is still allowed:
 //   • `catalog_*` listings and sessions (Discover catalog, F1) can be written by anyone signed in.
@@ -531,6 +532,17 @@ service cloud.firestore {
         && request.resource.data.status == 'pending';
       allow read: if isAdmin() || (signedIn() && resource.data.uid == me());
       allow update, delete: if isAdmin();
+    }
+
+    // ───────────────────────────── usernames (F5)
+
+    // Log in with a username: the app looks up the email before signing in, so reading is open.
+    // Each username document belongs to one account, which can claim it or give it up.
+    match /usernames/{name} {
+      allow read: if true;
+      allow create: if signedIn() && request.resource.data.uid == me();
+      allow delete: if signedIn() && resource.data.uid == me();
+      allow delete: if isAdmin();
     }
 
     // Anything not listed above (e.g. the old F15 `waitlist` collection) is admins only.

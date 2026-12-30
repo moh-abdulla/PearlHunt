@@ -12,6 +12,7 @@ final class F8FriendsViewModel {
     }
 
     var relationships: [F8Friendship] = []
+    var blockedContacts: [ChatContact] = []
     var results: [F8FriendPerson] = []
     var searchText = ""
     var page: F8FriendsPage?
@@ -31,25 +32,48 @@ final class F8FriendsViewModel {
     }
 
     var friends: [F8Friendship] {
-        relationships.filter { $0.status == "accepted" }
+        relationships.filter { $0.status == "accepted" && !BlockList.shared.isBlocked($0.otherID(for: uid)) }
     }
 
     var received: [F8Friendship] {
         relationships.filter {
-            $0.status == "pending" && $0.receiverID == uid
+            $0.status == "pending" && $0.receiverID == uid && !BlockList.shared.isBlocked($0.otherID(for: uid))
         }
     }
 
     var sent: [F8Friendship] {
         relationships.filter {
-            $0.status == "pending" && $0.senderID == uid
+            $0.status == "pending" && $0.senderID == uid && !BlockList.shared.isBlocked($0.otherID(for: uid))
         }
     }
 
-    var blocked: [F8Friendship] {
-        relationships.filter {
+    var blocked: [F8FriendPerson] {
+        let legacy = relationships.filter {
             $0.status == "blocked" && $0.blockedBy == uid
         }
+
+        let ids = BlockList.shared.blockedIds
+
+        return ids.map { id in
+            let name = blockedContacts.first {
+                $0.id == id && $0.name != "PearlHunt user"
+            }?.name
+                ?? legacy.first { $0.otherID(for: uid) == id }?.otherName(for: uid)
+                ?? "PearlHunt user"
+
+            return F8FriendPerson(id: id, name: name)
+        }.sorted {
+            $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
+        }
+    }
+
+    func loadBlockedContacts() async {
+        let currentID = uid
+        guard !currentID.isEmpty else { return }
+        let ids = blocked.map { $0.id }
+        let people = await BlockService().contacts(for: ids, me: currentID)
+        guard uid == currentID, !Task.isCancelled else { return }
+        blockedContacts = people
     }
 
     func clearStatus() {
@@ -80,6 +104,7 @@ final class F8FriendsViewModel {
         guard !uid.isEmpty else { return }
 
         let currentID = uid
+        BlockList.shared.start(uid: currentID)
 
         do {
             let loaded = try await f8LoadFriendships(currentID)
@@ -88,6 +113,7 @@ final class F8FriendsViewModel {
                   !Task.isCancelled else { return }
 
             relationships = loaded
+            await loadBlockedContacts()
 
         } catch {
             self.error = error.localizedDescription
@@ -153,7 +179,7 @@ final class F8FriendsViewModel {
 
         guard let user = session.currentUser,
               let senderID = user.id,
-              senderID != person.id else { return }
+              senderID != person.id, !BlockList.shared.isBlocked(person.id) else { return }
 
         let id = pairID(person.id)
 
@@ -170,6 +196,9 @@ final class F8FriendsViewModel {
 
         perform { [self] in
 
+            if await BlockService().hasBlocked(userId: person.id, target: senderID) {
+                return "User unavailable."
+            }
             let existing = try await F8FriendsService.read(id)
 
             if existing.exists {
@@ -225,11 +254,8 @@ final class F8FriendsViewModel {
 
             if block {
 
-                try await F8FriendsService.update(friend.id, fields: [
-                    "status": "blocked",
-                    "blockedBy": uid,
-                    "statusBeforeBlock": friend.status
-                ])
+                BlockList.shared.start(uid: uid)
+                try await BlockList.shared.block(friend.otherID(for: uid))
 
                 page = nil
 
@@ -247,80 +273,23 @@ final class F8FriendsViewModel {
     }
 
     func blockUser(_ person: F8FriendPerson) {
-
-        guard let user = session.currentUser,
-              let currentID = user.id,
-              currentID != person.id else { return }
-
-        let id = pairID(person.id)
+        guard !uid.isEmpty, uid != person.id else { return }
 
         perform { [self] in
-
-            let snapshot = try await F8FriendsService.read(id)
-
-            if snapshot.exists {
-
-                let relationship = try snapshot.data(
-                    as: F8Friendship.self
-                )
-
-                guard relationship.memberIDs.contains(currentID),
-                      relationship.memberIDs.contains(person.id),
-                      ["accepted", "pending"].contains(relationship.status)
-                else {
-                    return "User unavailable."
-                }
-
-                try await F8FriendsService.update(id, fields: [
-                    "status": "blocked",
-                    "blockedBy": currentID,
-                    "statusBeforeBlock": relationship.status
-                ])
-
-            } else {
-
-                let relationship = F8Friendship(
-                    id: id,
-                    memberIDs: [currentID, person.id],
-                    senderID: currentID,
-                    receiverID: person.id,
-                    senderName: user.fullName,
-                    receiverName: person.name,
-                    status: "blocked",
-                    createdAt: .now,
-                    blockedBy: currentID,
-                    statusBeforeBlock: "none"
-                )
-
-                try await F8FriendsService.save(relationship)
-            }
-
+            BlockList.shared.start(uid: uid)
+            try await BlockList.shared.block(person.id)
             return "User blocked."
         }
     }
 
-    func unblock(_ relationship: F8Friendship) {
-
-        guard relationship.blockedBy == uid else { return }
+    func unblock(_ person: F8FriendPerson) {
+        guard !uid.isEmpty else { return }
 
         perform { [self] in
-
-            let previousStatus = relationship.statusBeforeBlock ?? "accepted"
-
-            if previousStatus == "accepted" || previousStatus == "pending" {
-
-                try await F8FriendsService.update(relationship.id, fields: [
-                    "status": previousStatus,
-                    "blockedBy": FieldValue.delete(),
-                    "statusBeforeBlock": FieldValue.delete()
-                ])
-
-            } else {
-
-                try await F8FriendsService.delete(relationship.id)
-            }
-
+            BlockList.shared.start(uid: uid)
+            try await BlockList.shared.unblock(person.id)
             return "User unblocked."
         }
     }
+
 }

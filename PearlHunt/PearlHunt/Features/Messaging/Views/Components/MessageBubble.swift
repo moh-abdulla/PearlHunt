@@ -10,6 +10,8 @@ struct MessageActions {
     var onPin: (() -> Void)? = nil
     /// My own messages: delete for everyone.
     var onDelete: (() -> Void)? = nil
+    /// My own text messages: change the text.
+    var onEdit: (() -> Void)? = nil
 }
 
 /// One message row: sender name (groups), the bubble or photo (with a quote if it's a reply),
@@ -66,6 +68,11 @@ struct MessageBubble: View {
                     Button { actions.onCopy() } label: {
                         Label(message.kind == .photo ? "Copy link" : "Copy", systemImage: "doc.on.doc")
                     }
+                    if let onEdit = actions.onEdit {
+                        Button { onEdit() } label: {
+                            Label("Edit", systemImage: "pencil")
+                        }
+                    }
                     if let onPin = actions.onPin {
                         Button { onPin() } label: {
                             Label("Pin as announcement", systemImage: "pin")
@@ -89,14 +96,21 @@ struct MessageBubble: View {
                 }
             }
 
-            if showStatus {
+            // "Edited" sits just under the bubble (like iMessage), so the bubble keeps its normal size.
+            if message.isEdited || showStatus {
                 HStack(spacing: 3) {
-                    Image(systemName: message.isPending ? "clock" : "checkmark")
-                    Text(message.isPending ? "Sending…" : "Sent")
+                    if message.isEdited {
+                        Text("Edited")
+                        if showStatus { Text("·") }
+                    }
+                    if showStatus {
+                        Image(systemName: message.isPending ? "clock" : "checkmark")
+                        Text(message.isPending ? "Sending…" : "Sent")
+                    }
                 }
                 .font(.caption2)
                 .foregroundStyle(.secondary)
-                .padding(.trailing, 4)
+                .padding(isMine ? .trailing : .leading, 4)
             }
         }
         .frame(maxWidth: 290, alignment: isMine ? .trailing : .leading)
@@ -220,7 +234,7 @@ struct MessageBubble: View {
         let what: String
         if message.isDeleted { return "\(who): message deleted" }
         switch message.kind {
-        case .text: what = message.text
+        case .text: what = message.isEdited ? "\(message.text), edited" : message.text
         case .photo: what = "sent a photo"
         case .activity: what = "shared the activity \(message.activity?.title ?? "")"
         }

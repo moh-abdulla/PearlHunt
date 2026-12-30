@@ -10,9 +10,14 @@ struct AppRouter: View {
     /// Saved in Firestore (`reviews`, `reviewReports`); photos go to Cloudinary.
     @State private var reviewsStore = ReviewsStore(usesFirebase: true)
 
-    /// F5: signed in but the email isn't verified yet.
+    /// F5: just signed up and the email isn't verified yet.
+    /// Only right after sign-up — logging in to an existing account never shows the verify screen.
     private var needsEmailVerification: Bool {
-        guard let user = Auth.auth().currentUser, !user.isEmailVerified else { return false }
+        guard SignUpVerification.isPending else { return false }
+        guard let user = Auth.auth().currentUser, !user.isEmailVerified else {
+            SignUpVerification.isPending = false     // verified — done
+            return false
+        }
         #if DEBUG
         // Test accounts (debug builds only) use made-up emails, so they skip verification.
         if DevTestAccounts.isTestEmail(user.email) || DevTestAccounts.isDemoEmail(user.email) { return false }
@@ -38,8 +43,11 @@ struct AppRouter: View {
                 SimpleAuthView()
                     .phAdaptiveWidth(560)
             case .signedIn(let user):
-                // F5 (Hadi): new accounts must verify their email before using the app.
-                if needsEmailVerification {
+                // F5 (Hadi): first time with "Continue with Apple" → choose account type and set up the profile.
+                if session.needsProfileSetup {
+                    AppleAccountSetupView()
+                // F5 (Hadi): new accounts verify their email once, right after signing up.
+                } else if needsEmailVerification {
                     VerificationPendingView()
                         .phAdaptiveWidth(560)
                 } else if needsProviderApproval(user) {

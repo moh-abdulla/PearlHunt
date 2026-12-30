@@ -31,7 +31,9 @@ nonisolated struct Conversation: Identifiable, Codable, Hashable, Sendable {
     var lastMessageAt: Date
 
     var unread: [String: Int]            // uid → number of unread messages
-    var mutedBy: [String]                // uids who muted this chat
+    var mutedBy: [String]                // uids who muted this chat for good ("Always")
+    /// uid → when their mute ends ("8 hours" / "1 week"). Older chats don't have it.
+    var mutedUntil: [String: Date]? = nil
 
     // Optional extras (older chats simply don't have them)
     var activity: ChatActivity? = nil        // provider chats
@@ -41,7 +43,7 @@ nonisolated struct Conversation: Identifiable, Codable, Hashable, Sendable {
     enum CodingKeys: String, CodingKey {
         case kind, name, memberIds, memberNames, createdBy, createdAt
         case lastMessageText, lastMessageSenderId, lastMessageAt
-        case unread, mutedBy
+        case unread, mutedBy, mutedUntil
         case activity, event, announcement
     }
 }
@@ -103,7 +105,28 @@ nonisolated extension Conversation {
 
     func unreadCount(for uid: String) -> Int { unread[uid] ?? 0 }
 
-    func isMuted(for uid: String) -> Bool { mutedBy.contains(uid) }
+    /// Muted "Always", or a timed mute that hasn't ended yet.
+    func isMuted(for uid: String) -> Bool {
+        if mutedBy.contains(uid) { return true }
+        if let end = mutedUntil?[uid] { return end > .now }
+        return false
+    }
+
+    /// When a timed mute ends (nil if not muted, or muted "Always").
+    func muteEnds(for uid: String) -> Date? {
+        guard !mutedBy.contains(uid), let end = mutedUntil?[uid], end > .now else { return nil }
+        return end
+    }
+
+    /// "Muted until 9:30 PM", "Muted until Tue, 6 Jan", or "Muted" for Always.
+    func muteDescription(for uid: String) -> String? {
+        guard isMuted(for: uid) else { return nil }
+        guard let end = muteEnds(for: uid) else { return "Muted" }
+        let time = Calendar.current.isDateInToday(end)
+            ? end.formatted(date: .omitted, time: .shortened)
+            : end.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute())
+        return "Muted until \(time)"
+    }
 
     /// The grey line under the name in the messages list, e.g. "Layla: See you at 4!".
     func preview(me: String) -> String {
@@ -121,5 +144,25 @@ nonisolated extension Conversation {
             return "\(first): \(text)"
         }
         return text
+    }
+}
+
+/// How long to mute a chat (like WhatsApp): 8 hours, 1 day, 1 week or Always.
+nonisolated enum ChatMuteDuration: String, CaseIterable, Identifiable, Sendable {
+    case eightHours = "8 hours"
+    case oneDay = "1 day"
+    case oneWeek = "1 week"
+    case always = "Always"
+
+    var id: String { rawValue }
+
+    /// When the mute ends (nil = never).
+    var endDate: Date? {
+        switch self {
+        case .eightHours: return Date.now.addingTimeInterval(8 * 60 * 60)
+        case .oneDay: return Date.now.addingTimeInterval(24 * 60 * 60)
+        case .oneWeek: return Date.now.addingTimeInterval(7 * 24 * 60 * 60)
+        case .always: return nil
+        }
     }
 }

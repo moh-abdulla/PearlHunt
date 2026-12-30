@@ -16,6 +16,8 @@ struct F8FriendsHomeView: View {
 private struct F8FriendsContent: View {
     let session: SessionStore
     @State private var model: F8FriendsViewModel
+    /// The friend whose full profile is open (Hobby Log, badges, friends — PublicProfileView).
+    @State private var viewingProfile: F8Friendship?
 
     init(session: SessionStore) {
         self.session = session
@@ -85,9 +87,9 @@ private struct F8FriendsContent: View {
                 ForEach(model.friends) { friend in
 
                     Button {
-                        model.selectedFriend = friend
+                        // Opens their full profile straight away (Hobby Log, badges, friends).
                         model.clearStatus()
-                        model.page = .profile
+                        viewingProfile = friend
                     } label: {
 
                         HStack {
@@ -113,6 +115,16 @@ private struct F8FriendsContent: View {
         .task(id: model.uid) {
             model.relationships = []
             await model.loadFriends()
+        }
+        .task(id: BlockList.shared.blockedIds) {
+            await model.loadFriends()
+        }
+        // Their full profile. Reload afterwards in case you removed or blocked them there.
+        .fullScreenCover(item: $viewingProfile, onDismiss: {
+            Task { await model.loadFriends() }
+        }) { friend in
+            PublicProfileView(userId: friend.otherID(for: model.uid),
+                              fallbackName: friend.otherName(for: model.uid))
         }
         .fullScreenCover(item: $model.page) { selected in
 
@@ -149,6 +161,9 @@ private struct F8FriendsContent: View {
                 await model.loadFriends()
             }
             .task {
+                await model.loadFriends()
+            }
+            .task(id: BlockList.shared.blockedIds) {
                 await model.loadFriends()
             }
         }
@@ -235,7 +250,11 @@ private struct F8FriendsContent: View {
 
                     Spacer()
 
-                    if let relationship {
+                    if BlockList.shared.isBlocked(person.id) {
+                        Text("Unavailable")
+                            .font(.phCaption)
+                            .foregroundStyle(Color.phInk2)
+                    } else if let relationship {
 
                         Text(
                             relationship.status == "accepted"
@@ -257,7 +276,7 @@ private struct F8FriendsContent: View {
                         .disabled(model.busy)
                     }
 
-                    if relationship?.status != "blocked" {
+                    if relationship?.status != "blocked" && !BlockList.shared.isBlocked(person.id) {
 
                         Menu {
 
@@ -445,18 +464,18 @@ private struct F8FriendsContent: View {
                     .padding(24)
             }
 
-            ForEach(model.blocked) { relationship in
+            ForEach(model.blocked) { person in
 
                 HStack {
 
                     personLabel(
-                        relationship.otherName(for: model.uid)
+                        person.name
                     )
 
                     Spacer()
 
                     Button("Unblock") {
-                        model.unblock(relationship)
+                        model.unblock(person)
                     }
                     .buttonStyle(.bordered)
                     .disabled(model.busy)

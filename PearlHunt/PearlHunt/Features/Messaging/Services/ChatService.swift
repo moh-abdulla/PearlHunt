@@ -332,6 +332,21 @@ nonisolated struct ChatService {
         try await batch.commit()
     }
 
+    /// Edits the text of one of my own messages. Everyone in the chat sees the new text and "Edited".
+    func editMessage(_ message: ChatMessage, newText: String, in conversation: Conversation, isLatest: Bool) async throws {
+        let conversationRef = conversations.document(conversation.id)
+        let batch = db.batch()
+        batch.updateData([
+            "text": newText,
+            "editedAt": Timestamp(date: .now)
+        ], forDocument: conversationRef.collection(ChatCollections.messages).document(message.id))
+        // Keep the preview in the messages list up to date.
+        if isLatest {
+            batch.updateData(["lastMessageText": newText], forDocument: conversationRef)
+        }
+        try await batch.commit()
+    }
+
     /// Clears my unread badge for this chat.
     func markRead(conversationId: String, uid: String) async throws {
         try await conversations.document(conversationId).updateData(["unread.\(uid)": 0])
@@ -339,9 +354,22 @@ nonisolated struct ChatService {
 
     // MARK: - Group settings
 
-    func setMuted(_ muted: Bool, conversationId: String, uid: String) async throws {
-        let change = muted ? FieldValue.arrayUnion([uid]) : FieldValue.arrayRemove([uid])
-        try await conversations.document(conversationId).updateData(["mutedBy": change])
+    /// Mutes a chat for 8 hours, 1 week or Always — or unmutes it (`nil`). Only affects this person.
+    /// "Always" goes in `mutedBy`; timed mutes go in `mutedUntil.{uid}`.
+    func setMute(_ duration: ChatMuteDuration?, conversationId: String, uid: String) async throws {
+        var updates: [String: Any] = [:]
+        switch duration {
+        case .none:
+            updates["mutedBy"] = FieldValue.arrayRemove([uid])
+            updates["mutedUntil.\(uid)"] = FieldValue.delete()
+        case .some(.always):
+            updates["mutedBy"] = FieldValue.arrayUnion([uid])
+            updates["mutedUntil.\(uid)"] = FieldValue.delete()
+        case .some(let timed):
+            updates["mutedBy"] = FieldValue.arrayRemove([uid])
+            updates["mutedUntil.\(uid)"] = Timestamp(date: timed.endDate ?? .now)
+        }
+        try await conversations.document(conversationId).updateData(updates)
     }
 
     func renameGroup(conversationId: String, name: String) async throws {
@@ -352,6 +380,7 @@ nonisolated struct ChatService {
         try await conversations.document(conversationId).updateData([
             "memberIds": FieldValue.arrayRemove([uid]),
             "mutedBy": FieldValue.arrayRemove([uid]),
+            "mutedUntil.\(uid)": FieldValue.delete(),
             "unread.\(uid)": FieldValue.delete()
         ])
     }
@@ -375,6 +404,7 @@ nonisolated struct ChatService {
         try await conversations.document(conversationId).updateData([
             "memberIds": FieldValue.arrayRemove([uid]),
             "mutedBy": FieldValue.arrayRemove([uid]),
+            "mutedUntil.\(uid)": FieldValue.delete(),
             "unread.\(uid)": FieldValue.delete()
         ])
     }
