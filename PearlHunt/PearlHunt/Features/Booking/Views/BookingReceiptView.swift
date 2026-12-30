@@ -4,6 +4,7 @@ import SwiftUI
 struct BookingReceiptView: View {
     let booking: Booking
     var justBooked = false
+    var finishTitle = "Back to activity"
     var onDone: () -> Void = {}
 
     var body: some View {
@@ -12,10 +13,11 @@ struct BookingReceiptView: View {
                 if justBooked {
                     header
                 }
-                receipt
+                // the policy goes above the receipt details, so it's on screen without scrolling
                 if booking.status != .cancelled {
                     policy
                 }
+                receipt
             }
             .padding(PHSpacing.l)
         }
@@ -23,25 +25,14 @@ struct BookingReceiptView: View {
         .navigationTitle(justBooked ? "" : "Receipt")
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(justBooked)
-        .toolbar {
-            if justBooked {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { onDone() }
-                }
-            }
-        }
+        // one clear way out after booking: back to where Book now was tapped.
+        // the booking is already saved in My bookings
         .safeAreaInset(edge: .bottom) {
             if justBooked {
-                NavigationLink {
-                    MyBookingsView()
-                } label: {
-                    Text("View my bookings")
-                        .font(.phButton)
-                        .frame(maxWidth: .infinity, minHeight: 52)
-                }
-                .buttonStyle(PHButtonStyle(kind: .primary))
-                .padding(.horizontal, PHSpacing.l)
-                .padding(.top, PHSpacing.s)
+                PHButton(finishTitle) { onDone() }
+                    .padding(.horizontal, PHSpacing.l)
+                    .padding(.top, PHSpacing.s)
+                    .background(.bar)
             }
         }
     }
@@ -58,11 +49,25 @@ struct BookingReceiptView: View {
             Text(isPaid ? "Payment successful" : "Booking confirmed")
                 .font(.phTitle1)
                 .foregroundStyle(Color.phInk)
-            Text(isPaid ? "Your receipt is saved in My bookings." : "Pay at the venue on the day.")
+            Text(headerSubtitle)
                 .font(.phSubhead)
                 .foregroundStyle(Color.phInk2)
+                .multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity)
+    }
+
+    private var headerSubtitle: String {
+        if isPaid { return "Your receipt is saved in My bookings." }
+        if booking.amountPaid > 0 { return "Deposit paid. Pay the other \(booking.amountDueAtVenue.bhdText) at the venue. Your receipt is saved in My bookings." }
+        return "Pay at the venue on the day. Your booking is saved in My bookings."
+    }
+
+    // pay at venue with a deposit that was charged (also after cancelling, to show what was refunded)
+    private var depositCharged: Double? {
+        guard booking.paymentMethod == .payAtVenue, booking.paidAt != nil,
+              let deposit = booking.depositAmount, deposit > 0 else { return nil }
+        return deposit
     }
 
     private var receipt: some View {
@@ -92,8 +97,14 @@ struct BookingReceiptView: View {
 
             Divider().overlay(Color.phLine)
             ReceiptRow(label: "Payment", value: paymentText)
+            if let deposit = depositCharged {
+                ReceiptRow(label: depositLabel, value: deposit.bhdText)
+            }
             if let paidAt = booking.paidAt {
                 ReceiptRow(label: "Paid", value: paidAt.dayAndTime24Text)
+            }
+            if booking.status != .cancelled, booking.amountDueAtVenue > 0 {
+                ReceiptRow(label: "Due at the venue", value: booking.amountDueAtVenue.bhdText, isBold: true)
             }
             if booking.status == .cancelled {
                 if let cancelledAt = booking.cancelledAt {
@@ -106,16 +117,15 @@ struct BookingReceiptView: View {
     }
 
     private var policy: some View {
-        VStack(alignment: .leading, spacing: PHSpacing.xs) {
-            Text("Cancellation policy").phOverline()
-            ForEach(CancellationPolicy.lines(for: booking), id: \.self) { line in
-                Label(line, systemImage: "clock")
-                    .font(.phFootnote)
-                    .foregroundStyle(Color.phInk2)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .phCard()
+        CancellationPolicyView(steps: CancellationPolicy.steps(for: booking),
+                               title: "Cancellation policy",
+                               note: CancellationPolicy.note(for: booking))
+            .phCard()
+    }
+
+    private var depositLabel: String {
+        if let last4 = booking.cardLast4 { return "Deposit, card •••• \(last4)" }
+        return "Deposit"
     }
 
     private var paymentText: String {
@@ -132,7 +142,7 @@ struct BookingReceiptView: View {
 
     private var statusTone: TagView.Tone {
         switch booking.paymentStatus {
-        case .paid: .success
+        case .paid, .depositPaid: .success
         case .dueAtVenue: .pending
         case .refunded, .partlyRefunded: .info
         case .notCharged, .none: .neutral

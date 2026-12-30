@@ -102,7 +102,8 @@ struct BookingService {
     }
 
     //waitlist
-    // adds a waitlisted booking. nothing is charged; if a spot opens it's confirmed as pay at venue
+    // adds a waitlisted booking. nothing is charged now; the card is saved (last 4 digits only), and if a spot
+    // opens the booking is confirmed as pay at venue and the 50% deposit is charged to that card
     func joinWaitlist(_ booking: Booking) async throws -> Booking {
         let slotRef = slots.document(booking.slotId)
         let bookingRef = bookings.document()
@@ -159,12 +160,14 @@ struct BookingService {
             .whereField("status", isEqualTo: waitlisted)
             .getDocuments()
 
-        let line: [(ref: DocumentReference, people: Int)] = snapshot.documents
+        let line: [(ref: DocumentReference, people: Int, hasDeposit: Bool)] = snapshot.documents
             .compactMap { try? $0.data(as: Booking.self) }
             .sorted { $0.createdAt < $1.createdAt }
             .compactMap { booking in
                 guard let id = booking.id else { return nil }
-                return (bookings.document(id), booking.people)
+                // waitlist places from before the deposit was added have no saved card, so they pay it all at the venue
+                let hasDeposit = booking.cardLast4 != nil && (booking.depositAmount ?? 0) > 0
+                return (bookings.document(id), booking.people, hasDeposit)
             }
         guard !line.isEmpty else { return 0 }
 
@@ -172,6 +175,7 @@ struct BookingService {
         let confirmed = BookingStatus.confirmed.rawValue
         let payAtVenue = PaymentMethod.payAtVenue.rawValue
         let dueAtVenue = PaymentStatus.dueAtVenue.rawValue
+        let depositPaid = PaymentStatus.depositPaid.rawValue
         let now = Timestamp(date: .now)
 
         let result = try await db.runTransaction { transaction, errorPointer -> Any? in
@@ -183,7 +187,7 @@ struct BookingService {
 
                 // a transaction has to do every read before any write,
                 // so check who is still waiting first
-                var stillWaiting: [(ref: DocumentReference, people: Int)] = []
+                var stillWaiting: [(ref: DocumentReference, people: Int, hasDeposit: Bool)] = []
                 for person in line {
                     let doc = try transaction.getDocument(person.ref)
                     if doc.data()?["status"] as? String == waitlisted {
@@ -193,14 +197,19 @@ struct BookingService {
 
                 var promoted = 0
                 for person in stillWaiting where booked + person.people <= capacity {
-                    transaction.updateData([
+                    var changes: [String: Any] = [
                         "status": confirmed,
                         "confirmedAt": now,
                         "promotedFromWaitlist": true,
                         "waitlistPosition": FieldValue.delete(),
                         "paymentMethod": payAtVenue,
-                        "paymentStatus": dueAtVenue
-                    ], forDocument: person.ref)
+                        "paymentStatus": person.hasDeposit ? depositPaid : dueAtVenue
+                    ]
+                    // the deposit is charged to the card saved when they joined (demo, nothing real is charged)
+                    if person.hasDeposit {
+                        changes["paidAt"] = now
+                    }
+                    transaction.updateData(changes, forDocument: person.ref)
                     booked += person.people
                     promoted += 1
                 }

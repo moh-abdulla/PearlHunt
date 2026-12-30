@@ -28,7 +28,7 @@ struct MyBookingsView: View {
 
                     if viewModel.selectedTab == .upcoming {
                         ForEach(viewModel.recentlyPromoted) { booking in
-                            MessageBanner(text: "Good news! A spot opened for \(booking.activityTitle) on \(booking.dateText), so you're off the waitlist and booked. You pay at the venue.", style: .success)
+                            MessageBanner(text: goodNewsText(for: booking), style: .success)
                         }
                     }
 
@@ -55,10 +55,13 @@ struct MyBookingsView: View {
                         }
 
                         if viewModel.selectedTab == .upcoming {
-                            MessageBanner(text: CancellationPolicy.summaryText, style: .info)
+                            CancellationPolicyView(steps: CancellationPolicy.generalSteps,
+                                                   title: "Cancellation policy",
+                                                   note: CancellationPolicy.generalNote)
+                                .phCard()
                         }
                         if viewModel.selectedTab == .waitlist {
-                            MessageBanner(text: "If someone cancels, the first person in line whose group fits gets the spot. Your booking is then confirmed automatically and you pay at the venue.", style: .info)
+                            MessageBanner(text: "If someone cancels, the first person in line whose group fits gets the spot. You're then booked automatically: the 50% deposit is charged to the card you added and you pay the rest at the venue.", style: .info)
                         }
                     }
                 }
@@ -79,7 +82,13 @@ struct MyBookingsView: View {
             }
         }
         .navigationDestination(item: $bookAgainId) { activityId in
-            BookingFlowView(listingId: activityId)
+            BookingFlowView(listingId: activityId, finishTitle: "Back to my bookings")
+        }
+        // coming back from Book again, so the new booking shows up
+        .onChange(of: bookAgainId) { _, id in
+            if id == nil {
+                Task { await viewModel.load(userId: session.currentUser?.id) }
+            }
         }
         // Rate opens the reviews screen (Feature 7) for that activity
         .navigationDestination(item: $bookingToRate) { booking in
@@ -91,6 +100,14 @@ struct MyBookingsView: View {
                 viewModel.markLogged(booking)
             }
         }
+    }
+
+    private func goodNewsText(for booking: Booking) -> String {
+        let start = "Good news! A spot opened for \(booking.activityTitle) on \(booking.dateText), so you're off the waitlist and booked."
+        if booking.amountPaid > 0 {
+            return "\(start) Your \(booking.amountPaid.bhdText) deposit was charged, and you pay the rest at the venue."
+        }
+        return "\(start) You pay at the venue."
     }
 }
 
@@ -157,7 +174,8 @@ struct MyBookingCard: View {
         if booking.promotedFromWaitlist == true {
             return "\(booking.peopleText) · Ref \(booking.reference) · Off the waitlist"
         }
-        return "\(booking.peopleText) · Ref \(booking.reference) · \(booking.paymentMethod.label)"
+        let payment = booking.paymentStatus == .depositPaid ? "Deposit paid" : booking.paymentMethod.label
+        return "\(booking.peopleText) · Ref \(booking.reference) · \(payment)"
     }
 
     private var statusTone: TagView.Tone {

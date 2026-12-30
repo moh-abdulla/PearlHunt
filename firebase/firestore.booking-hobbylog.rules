@@ -61,7 +61,7 @@ match /bookings/{bookingId} {
   allow update: if phSignedIn()
     && resource.data.status == 'waitlisted'
     && request.resource.data.status == 'confirmed'
-    && phChangedOnly(['status', 'confirmedAt', 'promotedFromWaitlist', 'waitlistPosition', 'paymentMethod', 'paymentStatus']);
+    && phChangedOnly(['status', 'confirmedAt', 'promotedFromWaitlist', 'waitlistPosition', 'paymentMethod', 'paymentStatus', 'paidAt']);
 
   // providers and admins (check-in, moving a session)
   allow update: if phIsStaff();
