@@ -131,7 +131,7 @@ private struct SlotRow: View {
             }
             .padding(.horizontal, PHSpacing.m)
             .frame(minHeight: 56)
-            .background(Color.phSurface, in: RoundedRectangle(cornerRadius: PHRadius.s, style: .continuous))
+            .background(Color.phSurface, in: RoundedRectangle(cornerRadius: PHRadius.m, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: PHRadius.m, style: .continuous)
                     .strokeBorder(isSelected ? Color.phBrand : Color.phLine, lineWidth: isSelected ? 2 : 1)
