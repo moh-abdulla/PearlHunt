@@ -93,9 +93,14 @@ final class SessionStore {
     }
 
     func signOut() {
-        try? Auth.auth().signOut()
+        let uid = Auth.auth().currentUser?.uid
         BlockList.shared.stop()
         needsProfileSetup = false
         state = .signedOut
+        // Marked offline first (that write needs to be signed in), then signed out of Firebase.
+        Task {
+            if let uid { await ChatService().markOffline(uid: uid) }
+            if Auth.auth().currentUser?.uid == uid { try? Auth.auth().signOut() }
+        }
     }
 }

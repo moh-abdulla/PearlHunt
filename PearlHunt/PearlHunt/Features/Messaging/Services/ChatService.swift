@@ -494,6 +494,13 @@ nonisolated struct ChatService {
             .updateData(["lastActiveAt": Timestamp(date: .now)])
     }
 
+    /// Logging out: moves "last active" back past the 2-minute "online" window, so other people
+    /// don't keep seeing me as online.
+    func markOffline(uid: String) async {
+        try? await db.collection(ChatCollections.users).document(uid)
+            .updateData(["lastActiveAt": Timestamp(date: .now.addingTimeInterval(-121))])
+    }
+
     /// Live "last active" time of one person.
     func listenToPresence(of uid: String, onChange: @escaping @Sendable (Date?) -> Void) -> ListenerRegistration {
         db.collection(ChatCollections.users).document(uid).addSnapshotListener { snapshot, _ in

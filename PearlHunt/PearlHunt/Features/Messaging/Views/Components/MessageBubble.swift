@@ -264,7 +264,8 @@ struct MessageBubble: View {
             .padding(.vertical, 3)
             .background(Color(UIColor.secondarySystemGroupedBackground), in: Capsule())
             .overlay(Capsule().stroke(Color.secondary.opacity(0.25), lineWidth: 1))
-            .padding(.top, -8)          // tucks slightly under the bubble
+            // Tucks slightly under a text bubble; photos have a caption under them, so no tuck there.
+            .padding(.top, message.photoURL == nil ? -8 : 2)
             .padding(.horizontal, 6)
         }
         .buttonStyle(.plain)

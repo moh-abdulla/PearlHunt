@@ -256,7 +256,7 @@ struct ChatView: View {
             }
             Button("Cancel", role: .cancel) { blockCandidate = nil }
         } message: {
-            Text("They won't be able to message you, and you won't see their messages in groups. You can unblock them in Profile → Blocked Users.")
+            Text("They won't be able to message you, and you won't see their messages in groups. You can unblock them in Profile → Friends → Blocked users (Settings → Blocked users for providers and hosts).")
         }
         // Live updates
         .task(id: myId) {

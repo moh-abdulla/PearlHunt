@@ -120,7 +120,7 @@ struct SettingsMainView: View {
             Button("Cancel", role: .cancel) {}
             Button("Log out", role: .destructive) { session.signOut() }
         } message: {
-            Text("You'll need your email and password to log back in.")
+            Text("You'll need your email or username and your password to log back in.")
         }
         .task {
             if let uid = user?.id { BlockList.shared.start(uid: uid) }
