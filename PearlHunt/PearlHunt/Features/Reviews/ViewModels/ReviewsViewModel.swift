@@ -65,9 +65,12 @@ final class ReviewsViewModel {
 
     var selectedListing: ReviewListing? {
 
+        // until one is picked, open on the listing with the most reviews instead of an empty one
         myListings.first {
             $0.id == selectedListingID
-        } ?? myListings.first
+        } ?? myListings.max {
+            ($0.reviewCount ?? 0) < ($1.reviewCount ?? 0)
+        }
     }
 
     func selectListing(_ id: String) {

@@ -8,6 +8,8 @@ struct ReviewListing: Identifiable, Codable {
     let providerID: String
     let title: String
     let providerName: String
+    // the saved review count on the listing, so the Reviews tab can open on one that has reviews
+    var reviewCount: Int?
 }
 
 // MARK: - Current User
