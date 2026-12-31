@@ -542,6 +542,37 @@ service cloud.firestore {
       allow update, delete: if isAdmin();
     }
 
+    // ───────────────────────────── community events (F10, Ali Mohsin)
+
+    // Hosts create free events, which wait for an admin ("pending"). Everyone signed in sees
+    // verified events and can join or leave them; the host always sees their own.
+    // Admins verify or ask for changes through the admin-only rule at the end.
+    match /events/{eventId} {
+      allow read: if signedIn()
+        && (resource.data.verificationStatus == 'verified' || resource.data.organizerId == me());
+
+      allow create: if signedIn() && role() == 'host'
+        && request.resource.data.organizerId == me()
+        && request.resource.data.verificationStatus == 'pending'
+        && request.resource.data.attendeeIds.size() == 0;
+
+      // Join / leave: only the attendee list changes, only by adding or removing yourself,
+      // on a verified event that isn't full and isn't your own.
+      allow update: if signedIn()
+        && resource.data.verificationStatus == 'verified'
+        && resource.data.organizerId != me()
+        && changedOnly(['attendeeIds'])
+        && request.resource.data.attendeeIds.toSet().difference(resource.data.attendeeIds.toSet()).hasOnly([me()])
+        && resource.data.attendeeIds.toSet().difference(request.resource.data.attendeeIds.toSet()).hasOnly([me()])
+        && request.resource.data.attendeeIds.size() <= resource.data.capacity;
+
+      // The host edits their own event details, but can't verify it or change who's coming.
+      allow update: if signedIn() && resource.data.organizerId == me()
+        && unchanged('organizerId') && unchanged('verificationStatus') && unchanged('attendeeIds');
+    }
+
+    // auditLogs (F9/F10): admins only, through the rule at the end.
+
     // ───────────────────────────── usernames (F5)
 
     // Log in with a username: the app looks up the email before signing in, so reading is open.
@@ -553,7 +584,7 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // Anything not listed above (e.g. the old F15 `waitlist` collection) is admins only.
+    // Anything not listed above (e.g. the old F15 `waitlist` collection, auditLogs) is admins only.
     match /{document=**} {
       allow read, write: if isAdmin();
     }

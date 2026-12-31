@@ -6,6 +6,7 @@ enum AdminStartPage { case dashboard, listings, log }
 struct AdminHomeView: View {
     var startPage: AdminStartPage = .dashboard
     @Environment(SessionStore.self) private var session
+    @State private var confirmSignOut = false
 
     @Environment(ReviewsStore.self) private var reviewsStore
     @State private var userCount = 0
@@ -110,10 +111,29 @@ struct AdminHomeView: View {
                         }
                         .phCard()
                     }
+
+                    // Admins have no Account tab, so signing out lives here (needed to switch demo accounts).
+                    if let user = session.currentUser {
+                        VStack(spacing: PHSpacing.s) {
+                            Text("Signed in as \(user.email) · \(user.role.displayName)")
+                                .font(.phFootnote)
+                                .foregroundStyle(Color.phInk2)
+                                .multilineTextAlignment(.center)
+                            PHButton("Log out", kind: .secondary) { confirmSignOut = true }
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, PHSpacing.s)
+                    }
                 }
                 .padding(PHSpacing.l)
             }
             .phScreenBackground()
+            .alert("Log out of PearlHunt?", isPresented: $confirmSignOut) {
+                Button("Cancel", role: .cancel) {}
+                Button("Log out", role: .destructive) { session.signOut() }
+            } message: {
+                Text("You'll need your email and password to log back in.")
+            }
             .navigationTitle("Dashboard")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
