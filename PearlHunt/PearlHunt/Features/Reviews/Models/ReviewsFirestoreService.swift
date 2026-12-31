@@ -306,10 +306,12 @@ final class ReviewsFirestoreService {
         }
         let actorID = actor.id
         let fields = try Firestore.Encoder().encode(report)
+        // My earlier report on this, if any. Read before the transaction: the rules only let me read
+        // a report that exists and is mine, so a first report is refused there (treated as "none yet").
+        let oldState = (try? await reportRef.getDocument())?.data()?["state"] as? String
         let result = try await db.runTransaction { transaction, errorPointer in
             do {
                 let reviewSnapshot = try transaction.getDocument(reviewRef)
-                let reportSnapshot = try transaction.getDocument(reportRef)
                 let invalid = NSError(domain: "Reviews", code: 2,
                     userInfo: [NSLocalizedDescriptionKey: "This report can no longer be changed."])
                 guard let reviewFields = reviewSnapshot.data(),
@@ -325,7 +327,6 @@ final class ReviewsFirestoreService {
                       storedID.lowercased() == targetID.lowercased(),
                       let owner = targetFields["authorID"] as? String,
                       owner != actorID else { throw invalid }
-                let oldState = reportSnapshot.data()?["state"] as? String
                 let count = reviewFields[countField] as? Int ?? 0
                 guard count >= 0 else { throw invalid }
                 let next: Int
