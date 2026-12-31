@@ -24,7 +24,7 @@ https://github.com/moh-abdulla/PearlHunt
 - [Firebase iOS SDK](https://github.com/firebase/firebase-ios-sdk) 13.2.0: FirebaseAuth, FirebaseFirestore, FirebaseCore, FirebaseDatabase
 - [Cloudinary iOS SDK](https://github.com/cloudinary/cloudinary_ios) 5.2.5: photo uploads
 
-**Apple frameworks:** SwiftUI, Observation, MapKit, CoreLocation, PhotosUI, Vision, VisionKit, AVFoundation, AuthenticationServices, CryptoKit, UniformTypeIdentifiers.
+**Apple frameworks:** SwiftUI, Observation, MapKit, CoreLocation, PhotosUI, Vision, VisionKit, AVFoundation, UniformTypeIdentifiers, LinkPresentation, UIKit.
 
 **Backend** (in the `firebase/` folder):
 - Firestore security rules: `firebase/firestore.rules`
@@ -62,7 +62,7 @@ The app is already connected to our Firebase project (`GoogleService-Info.plist`
 
 | Role | Email | Password |
 |---|---|---|
-| Explorer | | |
-| Activity Provider | | |
-| Community Host | | |
-| Admin | | |
+| Explorer | sara.explorer.demo@pearlhunt.dev | PearlHunt2026 |
+| Activity Provider | jassim.provider2@pearlhunt.dev | PearlHunt2026 |
+| Community Host | host.demo@pearlhunt.dev | PearlHunt2026 |
+| Admin | admin.demo@pearlhunt.dev | PearlHunt2026 |
