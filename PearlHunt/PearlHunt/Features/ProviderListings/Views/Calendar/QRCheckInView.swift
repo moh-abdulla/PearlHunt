@@ -2,8 +2,9 @@ import SwiftUI
 import Vision
 import VisionKit
 
-/// Scan booking QR: the provider points the camera at an explorer's booking QR code
-/// (it contains the booking reference, e.g. "PH-48213") and the explorer is marked attended.
+/// Scan a code: the provider points the camera at the booking reference on the explorer's
+/// booking (e.g. "PH-48213", read as text) or at a QR code holding it, and the explorer is
+/// marked attended.
 /// The simulator has no camera, so there a "Simulate scan" button checks in the next explorer.
 struct QRCheckInView: View {
     let slotId: String
@@ -44,7 +45,7 @@ struct QRCheckInView: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                 PHButton("Done") { dismiss() }
             } else {
-                Text("Point the camera at the explorer's booking QR code.")
+                Text("Point the camera at the explorer's booking code.")
                     .font(.phSubhead)
                     .foregroundStyle(.white.opacity(0.75))
                     .multilineTextAlignment(.center)
@@ -75,14 +76,14 @@ struct QRCheckInView: View {
                     }
                     .clipShape(RoundedRectangle(cornerRadius: PHRadius.xl, style: .continuous))
                 } else {
-                    Image(systemName: "qrcode.viewfinder")
+                    Image(systemName: "text.viewfinder")
                         .font(.system(size: 80, weight: .regular))
                         .foregroundStyle(.white)
                 }
             }
             .overlay(RoundedRectangle(cornerRadius: PHRadius.xl, style: .continuous).strokeBorder(.white, lineWidth: 4))
             .frame(width: 290, height: 290)
-            .accessibilityLabel("QR scanner")
+            .accessibilityLabel("Booking code scanner")
     }
 
     @ViewBuilder
@@ -139,13 +140,14 @@ struct QRCheckInView: View {
     }
 }
 
-/// The live camera QR scanner from VisionKit.
+/// The live camera scanner from VisionKit. It reads the booking reference printed on the
+/// explorer's booking screen ("PH-48213") and also accepts a QR code that holds it.
 struct QRScannerView: UIViewControllerRepresentable {
     let onScan: (String) -> Void
 
     func makeUIViewController(context: Context) -> DataScannerViewController {
         let scanner = DataScannerViewController(
-            recognizedDataTypes: [.barcode(symbologies: [.qr])],
+            recognizedDataTypes: [.barcode(symbologies: [.qr]), .text()],
             qualityLevel: .balanced,
             isHighlightingEnabled: true
         )
@@ -164,6 +166,7 @@ struct QRScannerView: UIViewControllerRepresentable {
 
     final class Coordinator: NSObject, DataScannerViewControllerDelegate {
         let onScan: (String) -> Void
+        private var hasScanned = false
 
         init(onScan: @escaping (String) -> Void) {
             self.onScan = onScan
@@ -171,12 +174,37 @@ struct QRScannerView: UIViewControllerRepresentable {
 
         func dataScanner(_ dataScanner: DataScannerViewController, didAdd addedItems: [RecognizedItem],
                          allItems: [RecognizedItem]) {
-            for item in addedItems {
-                if case .barcode(let barcode) = item, let code = barcode.payloadStringValue {
+            handle(addedItems)
+        }
+
+        // Text is often read in pieces first ("PH-4…"), then refined, so updates are checked too.
+        func dataScanner(_ dataScanner: DataScannerViewController, didUpdate updatedItems: [RecognizedItem],
+                         allItems: [RecognizedItem]) {
+            handle(updatedItems)
+        }
+
+        private func handle(_ items: [RecognizedItem]) {
+            guard !hasScanned else { return }
+            for item in items {
+                let code: String?
+                switch item {
+                case .barcode(let barcode): code = barcode.payloadStringValue.flatMap(Self.reference)
+                case .text(let text): code = Self.reference(in: text.transcript)
+                @unknown default: code = nil
+                }
+                if let code {
+                    hasScanned = true
                     onScan(code)
                     return
                 }
             }
+        }
+
+        /// Finds a booking reference like "PH-48213" in scanned text. The camera can read the
+        /// dash as a space or another dash, so those are accepted and written back as "PH-48213".
+        static func reference(in text: String) -> String? {
+            guard let match = text.uppercased().firstMatch(of: /PH\s*[-–—\s]?\s*(\d{5})/) else { return nil }
+            return "PH-\(match.1)"
         }
     }
 }

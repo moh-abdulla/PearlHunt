@@ -58,7 +58,7 @@ struct EventCalendarView: View {
                     Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold))
                 }
                 .font(.phCallout)
-                .foregroundStyle(Color.white)
+                .foregroundStyle(Color.phBackground)
                 .padding(.horizontal, 16)
                 .frame(minHeight: 44)
                 .background(Color.phInk, in: Capsule())

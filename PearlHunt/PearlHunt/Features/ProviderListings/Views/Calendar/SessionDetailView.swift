@@ -108,7 +108,7 @@ struct SessionDetailView: View {
             }
 
             BottomActionBar {
-                PHButton("Scan booking QR", kind: .dark) { showScanner = true }
+                PHButton("Scan a code", kind: .dark) { showScanner = true }
                     .fullScreenCover(isPresented: $showScanner) {
                         QRCheckInView(slotId: slotId)
                     }
