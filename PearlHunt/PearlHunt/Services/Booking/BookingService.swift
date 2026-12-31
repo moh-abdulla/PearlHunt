@@ -16,8 +16,14 @@ struct BookingService {
     }
 
     // shows the upcoming slots for one activity, the soonest first
+    // only sessions that haven't started yet are read, so old sessions don't cost reads.
+    // this query needs the timeSlots index (activityId + startDate) in Firestore
     func fetchUpcomingSlots(activityId: String) async throws -> [TimeSlot] {
-        let snapshot = try await slots.whereField("activityId", isEqualTo: activityId).getDocuments()
+        let snapshot = try await slots
+            .whereField("activityId", isEqualTo: activityId)
+            .whereField("startDate", isGreaterThan: Timestamp(date: .now))
+            .order(by: "startDate")
+            .getDocuments()
         return snapshot.documents
             .compactMap { try? $0.data(as: TimeSlot.self) }
             .filter { $0.startDate > .now }
