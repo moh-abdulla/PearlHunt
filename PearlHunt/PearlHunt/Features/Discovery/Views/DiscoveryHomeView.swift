@@ -98,6 +98,30 @@ struct DiscoveryHomeView: View {
             RecommendedCard()
                 .padding(.horizontal, PHSpacing.l)
 
+            // F10: free community events from hosts (beach clean-ups, meetups…).
+            NavigationLink {
+                CommunityEventsCalendarView()
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "calendar.badge.plus")
+                        .font(.system(size: 20, weight: .semibold))
+                        .foregroundStyle(Color.phBrand)
+                        .frame(width: 48, height: 48)
+                        .background(Color.phBrandTint, in: RoundedRectangle(cornerRadius: PHRadius.m, style: .continuous))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Community events").font(.phHeadline).foregroundStyle(Color.phInk)
+                        Text("Free events from local hosts · join in").font(.phFootnote).foregroundStyle(Color.phInk2)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Color.phInk3)
+                }
+                .padding(PHSpacing.m)
+                .phCard(padding: 0)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, PHSpacing.l)
+
             if !nearbyItems.isEmpty {
                 ActivityCarousel(title: "Near you", systemImage: "location", items: nearbyItems)
             }

@@ -6,25 +6,29 @@ import PhotosUI
 // MARK: - Comments View
 
 struct F8CommentsView: View {
+    let community: F8CommunityViewModel
     @Environment(SessionStore.self) private var session
     let post: F8Post
     @Binding var comments: [F8Comment]
     var onBlocked: (String) -> Void = { _ in }
 
     var body: some View {
-        F8CommentsContent(session: session, post: post, comments: $comments, onBlocked: onBlocked)
+        F8CommentsContent(session: session, community: community, post: post, comments: $comments, onBlocked: onBlocked)
     }
 }
 
 private struct F8CommentsContent: View {
+    let community: F8CommunityViewModel
     @Environment(\.dismiss) private var dismiss
     let post: F8Post
     @State private var model: F8CommentsViewModel
     @FocusState private var inputFocused: Bool
     @State private var now = Date()
     @State private var pendingBlock: F8Comment?
+    @State private var profileTarget: ProfileTarget?
 
-    init(session: SessionStore, post: F8Post, comments: Binding<[F8Comment]>, onBlocked: @escaping (String) -> Void) {
+    init(session: SessionStore, community: F8CommunityViewModel, post: F8Post, comments: Binding<[F8Comment]>, onBlocked: @escaping (String) -> Void) {
+        self.community = community
         self.post = post
         _model = State(initialValue: F8CommentsViewModel(
             session: session, post: post, comments: comments, onBlocked: onBlocked
@@ -67,7 +71,9 @@ private struct F8CommentsContent: View {
 
                     if model.commentCount == 0 {
 
-                        Text("No comments yet")
+                        Text(model.loadingComments ? "Loading comments..." :
+                             model.commentsLoadFailed ? "Could not load comments. Pull down to retry." :
+                             "No comments yet")
                             .font(.system(size: 14))
                             .foregroundStyle(Color.phInk2)
                             .frame(maxWidth: .infinity)
@@ -78,12 +84,16 @@ private struct F8CommentsContent: View {
             }
             .scrollIndicators(.hidden)
             .scrollDismissesKeyboard(.interactively)
+            .refreshable { await model.refreshComments() }
 
             commentInput
                 .disabled(model.savingComment)
         }
         .phScreenBackground()
-        .task { await model.loadLikes() }
+        .fullScreenCover(item: $profileTarget) { target in
+            PublicProfileView(userId: target.id, fallbackName: target.name)
+        }
+        .task { await model.refreshComments() }
         .task {
             while !Task.isCancelled {
                 now = Date()
@@ -103,14 +113,15 @@ private struct F8CommentsContent: View {
             inputFocused = false
         }
         .alert("Comments", isPresented: Binding(
-            get: { model.commentError != nil },
-            set: { if !$0 { model.commentError = nil } }
+            get: { model.commentError != nil || community.detailLikeError != nil },
+            set: { if !$0 { model.commentError = nil; community.detailLikeError = nil } }
         )) {
             Button("OK", role: .cancel) {
                 model.commentError = nil
+                community.detailLikeError = nil
             }
         } message: {
-            Text(model.commentError ?? "")
+            Text(model.commentError ?? community.detailLikeError ?? "")
         }
         .overlay {
 
@@ -157,18 +168,45 @@ private struct F8CommentsContent: View {
         }
     }
 
+    private var currentPost: F8Post {
+        community.posts.first { $0.id == post.id } ?? post
+    }
+
+    private func target(_ uid: String?, _ name: String) -> ProfileTarget? {
+        guard let uid, !uid.isEmpty, !BlockList.shared.isBlocked(uid) else { return nil }
+        return ProfileTarget(id: uid, name: name)
+    }
+
+    private func replyProfileTarget(_ comment: F8Comment) -> ProfileTarget? {
+        guard let id = comment.replyToID ?? model.parentMap[comment.id],
+              let parent = model.comments.first(where: { $0.id == id }),
+              !parent.isDeleted, parent.reportCount < f8ReportLimit else { return nil }
+        return target(parent.authorID, parent.authorName)
+    }
+
     // MARK: - Post Summary
 
     private var postSummary: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 10) {
-                avatar(post.initials, size: 40)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(post.name).font(.system(size: 16, weight: .bold))
-                    Text(F8CommentThreadLogic.timestamp(post.createdAt, now: now) + (post.edited ? " · Edited" : ""))
-                        .font(.system(size: 12)).foregroundStyle(Color.phInk2)
+                Button {
+                    profileTarget = target(post.authorID, post.name)
+                } label: {
+                    HStack(spacing: 10) {
+                        avatar(post.initials, size: 40)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(post.name).font(.system(size: 16, weight: .bold))
+                            Text(F8CommentThreadLogic.postTimestamp(post.createdAt, now: now) + (post.edited ? " · Edited" : ""))
+                                .font(.system(size: 12)).foregroundStyle(Color.phInk2)
+                        }
+                        Spacer(minLength: 4)
+                    }
+                    .contentShape(Rectangle())
                 }
-                Spacer(minLength: 4)
+                .buttonStyle(.plain)
+                .disabled(post.authorID == nil)
+                .accessibilityLabel("View profile of " + post.name)
+
                 Text(post.tag).font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(post.isHighlight ? Color.white : Color.phInk2)
                     .padding(.horizontal, 8)
@@ -186,6 +224,12 @@ private struct F8CommentsContent: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             postPhotos
+            F8PostLikeButton(
+                count: currentPost.likes + currentPost.likedBy.count,
+                liked: community.userID.map { currentPost.likedBy.contains($0) } ?? false,
+                busy: community.postLikesBusy.contains(post.id),
+                action: { community.toggleLike(post.id) }
+            )
             if let event = post.eventName {
                 Label("From event: \(event)", systemImage: "calendar")
                     .font(.phFootnote).foregroundStyle(Color.phInk2)
@@ -195,58 +239,15 @@ private struct F8CommentsContent: View {
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.phSurface, in: RoundedRectangle(cornerRadius: 16))
-        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Color.phLine))
+        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Color.phLine).allowsHitTesting(false))
     }
 
     @ViewBuilder private var postPhotos: some View {
-        if let url = post.activityPhotoURL, let remote = URL(string: url) {
-            remotePhoto(remote)
-        } else if let urls = post.highlightPhotoURLs, !urls.isEmpty {
-            if urls.count == 1, let first = urls.first, let url = URL(string: first) {
-                remotePhoto(url)
-            } else {
-                TabView {
-                    ForEach(urls.indices, id: \.self) { index in
-                        if let url = URL(string: urls[index]) { remotePhoto(url) }
-                    }
-                }
-                .tabViewStyle(.page)
-                .frame(height: 300)
-            }
-        } else if !post.photos.isEmpty {
-            if post.photos.count == 1, let data = post.photos.first, let image = UIImage(data: data) {
-                Image(uiImage: image).resizable().scaledToFit()
-                    .frame(maxWidth: .infinity, maxHeight: 360)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
-            } else {
-                TabView {
-                    ForEach(post.photos.indices, id: \.self) { index in
-                        if let image = UIImage(data: post.photos[index]) {
-                            Image(uiImage: image).resizable().scaledToFit()
-                                .clipShape(RoundedRectangle(cornerRadius: 12))
-                        }
-                    }
-                }
-                .tabViewStyle(.page)
-                .frame(height: 300)
-            }
-        } else if post.activityCategory != nil {
-            F8PostImage(post: post)
+        if post.activityPhotoURL != nil ||
+            !(post.highlightPhotoURLs ?? []).isEmpty ||
+            !post.photos.isEmpty || post.activityCategory != nil {
+            F8PostMediaGallery(post: post, detail: true)
         }
-    }
-
-    private func remotePhoto(_ url: URL) -> some View {
-        AsyncImage(url: url) { phase in
-            if let image = phase.image {
-                image.resizable().scaledToFit()
-            } else if phase.error != nil {
-                Image(systemName: "photo").foregroundStyle(Color.phInk2)
-            } else {
-                ProgressView()
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: 360)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
     }
 
     private func avatar(_ initials: String, size: CGFloat) -> some View {
@@ -401,6 +402,7 @@ private struct F8CommentsContent: View {
         return HStack(alignment: .top, spacing: 10) {
             VStack(spacing: 4) {
                 avatar(initials(comment.authorName), size: size)
+                    .f8ProfileHit(target(comment.authorID, comment.authorName))
 
                 if hasChildren {
                     Color.clear.frame(width: 1, height: 30)
@@ -419,6 +421,7 @@ private struct F8CommentsContent: View {
                     VStack(alignment: .leading, spacing: 5) {
                         HStack(spacing: 4) {
                             Text(comment.authorName).font(.system(size: 14, weight: .semibold))
+                                .f8ProfileHit(target(comment.authorID, comment.authorName))
                             if model.isCreator(comment) {
                                 Text("Creator").font(.system(size: 11, weight: .semibold)).foregroundStyle(Color.phBrand)
                             }
@@ -434,6 +437,7 @@ private struct F8CommentsContent: View {
                                     Text(name)
                                         .font(.system(size: 12))
                                         .foregroundStyle(Color.phInk2)
+                                        .f8ProfileHit(replyProfileTarget(comment))
                                 }
                             }
                         }
@@ -456,6 +460,7 @@ private struct F8CommentsContent: View {
                                         .background(Color.phSurface, in: Circle())
                                         .offset(x: 3, y: 2)
                                 }.accessibilityLabel("Liked by creator")
+                                .f8ProfileHit(target(post.authorID, post.name))
                         }
                         Spacer(minLength: 0)
                     }.font(.system(size: 12)).foregroundStyle(Color.phInk2)
@@ -469,14 +474,20 @@ private struct F8CommentsContent: View {
         .padding(.vertical, 5)
         .frame(maxWidth: .infinity, alignment: .leading)
         .fixedSize(horizontal: false, vertical: true)
-        .overlay {
-            if comment.reportCount < f8ReportLimit {
-                F8CommentTouchSurface(
-                    tint: UIColor(Color.phInk2).withAlphaComponent(0.14),
-                    onReply: { startReply(comment) },
-                    onOptions: { openOptions(comment) }
-                )
-                .accessibilityHidden(true)
+        .overlayPreferenceValue(F8ProfileHitKey.self) { hits in
+            GeometryReader { proxy in
+                if comment.reportCount < f8ReportLimit {
+                    F8CommentTouchSurface(
+                        tint: UIColor(Color.phInk2).withAlphaComponent(0.14),
+                        onReply: { startReply(comment) },
+                        onOptions: { openOptions(comment) },
+                        profileHits: hits.map {
+                            F8ResolvedProfileHit(target: $0.target, rect: proxy[$0.bounds])
+                        },
+                        onProfile: { profileTarget = $0 }
+                    )
+                    .accessibilityHidden(true)
+                }
             }
         }
         .overlay(alignment: .topTrailing) {
@@ -500,6 +511,11 @@ private struct F8CommentsContent: View {
             }
             .padding(.trailing, 20)
             .padding(.top, 5)
+        }
+        .accessibilityAction(named: Text("View profile")) {
+            if comment.reportCount < f8ReportLimit {
+                profileTarget = target(comment.authorID, comment.authorName)
+            }
         }
         .accessibilityAction(named: Text("Reply")) {
             startReply(comment)
@@ -632,10 +648,33 @@ private struct F8CommentsContent: View {
 
 
 
+private struct F8ProfileHit {
+    let target: ProfileTarget
+    let bounds: Anchor<CGRect>
+}
+private struct F8ProfileHitKey: PreferenceKey {
+    nonisolated static var defaultValue: [F8ProfileHit] { [] }
+    nonisolated static func reduce(value: inout [F8ProfileHit], nextValue: () -> [F8ProfileHit]) {
+        value.append(contentsOf: nextValue())
+    }
+}
+private struct F8ResolvedProfileHit {
+    let target: ProfileTarget
+    let rect: CGRect
+}
+private extension View {
+    func f8ProfileHit(_ target: ProfileTarget?) -> some View {
+        anchorPreference(key: F8ProfileHitKey.self, value: .bounds) { bounds in
+            target.map { [F8ProfileHit(target: $0, bounds: bounds)] } ?? []
+        }
+    }
+}
 private struct F8CommentTouchSurface: UIViewRepresentable {
     let tint: UIColor
     let onReply: () -> Void
     let onOptions: () -> Void
+    let profileHits: [F8ResolvedProfileHit]
+    let onProfile: (ProfileTarget) -> Void
 
     func makeCoordinator() -> Coordinator {
         Coordinator(self)
@@ -689,7 +728,12 @@ private struct F8CommentTouchSurface: UIViewRepresentable {
                 view.backgroundColor = .clear
             }
 
-            parent.onReply()
+            let point = gesture.location(in: view)
+            if let hit = parent.profileHits.first(where: { $0.rect.contains(point) }) {
+                parent.onProfile(hit.target)
+            } else {
+                parent.onReply()
+            }
         }
 
         @objc func held(_ gesture: UILongPressGestureRecognizer) {

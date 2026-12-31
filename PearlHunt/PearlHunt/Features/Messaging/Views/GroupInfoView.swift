@@ -1,8 +1,9 @@
 import SwiftUI
+import PhotosUI
 
 /// Prototype: GroupInfo_Hadi_202402220 + LeaveGroupDialog_Hadi_202402220
 /// Opened by tapping the group's name at the top of a chat.
-/// Shows the members (live), rename, mute, and leave.
+/// Shows the members (live), group photo, rename, admins, group settings, mute, and leave.
 struct GroupInfoView: View {
     @Environment(SessionStore.self) private var session
 
@@ -17,15 +18,26 @@ struct GroupInfoView: View {
     @State private var showAddMembers = false
     @State private var memberToRemove: String?
     @State private var profileTarget: ProfileTarget?
+    @State private var photoItem: PhotosPickerItem?
+    @State private var showPhotoPicker = false
+    @State private var isUploadingPhoto = false
 
     private var conversation: Conversation { store.conversation }
     private var myId: String { session.currentUser?.id ?? "" }
     private var groupName: String { conversation.title(me: myId) }
     private var isEvent: Bool { conversation.isEvent }
-    /// Event chats: only the host renames or adds people (attendees join through the event).
-    private var canEditGroup: Bool { !isEvent || iAmCreator }
-    /// Only the person who made the group can remove others.
+    /// Name and photo (group settings can limit this to admins; event chats: only the host).
+    private var canEditInfo: Bool { conversation.can(myId, .editInfo) }
+    /// Adding people (group settings can limit this to admins; event chats: only the host).
+    private var canAddMembers: Bool { conversation.can(myId, .addMembers) }
     private var iAmCreator: Bool { conversation.createdBy == myId }
+    /// Admins (and the creator) can remove people and make others admin.
+    private var iAmAdmin: Bool { conversation.isAdmin(myId) }
+
+    /// Admins can remove anyone except the creator.
+    private func canRemove(_ uid: String) -> Bool {
+        iAmAdmin && uid != myId && uid != conversation.createdBy
+    }
 
     /// Me first, then everyone else A–Z.
     private var members: [String] {
@@ -44,7 +56,7 @@ struct GroupInfoView: View {
             VStack(alignment: .leading, spacing: 20) {
                 // Group header
                 VStack(spacing: 6) {
-                    ChatAvatar(name: groupName, seed: conversation.id, isGroup: true, size: 72)
+                    groupPhoto
                     Text(groupName)
                         .font(.title3.weight(.bold))
                         .multilineTextAlignment(.center)
@@ -52,7 +64,7 @@ struct GroupInfoView: View {
                         Text("Event chat · \(members.count) going")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
-                    } else {
+                    } else if canEditInfo {
                         Button("Rename") {
                             newName = groupName
                             showRename = true
@@ -71,13 +83,24 @@ struct GroupInfoView: View {
                         ForEach(Array(members.enumerated()), id: \.element) { index, uid in
                             if index > 0 { Divider().padding(.leading, 58) }
                             memberRow(uid)
-                                // The group's creator can remove someone by swiping their row left
+                                // Admins can remove someone by swiping their row left
                                 // or by touching and holding it.
-                                .modifier(SwipeToRemove(isEnabled: iAmCreator && uid != myId) {
+                                .modifier(SwipeToRemove(isEnabled: canRemove(uid)) {
                                     memberToRemove = uid
                                 })
                                 .contextMenu {
-                                    if iAmCreator && uid != myId {
+                                    if iAmAdmin && uid != myId && !isEvent && uid != conversation.createdBy {
+                                        if conversation.isAdmin(uid) {
+                                            Button("Dismiss as admin", systemImage: "person.badge.shield.checkmark") {
+                                                Task { await store.setAdmin(false, uid: uid) }
+                                            }
+                                        } else {
+                                            Button("Make group admin", systemImage: "person.badge.shield.checkmark.fill") {
+                                                Task { await store.setAdmin(true, uid: uid) }
+                                            }
+                                        }
+                                    }
+                                    if canRemove(uid) {
                                         Button(role: .destructive) {
                                             memberToRemove = uid
                                         } label: {
@@ -86,7 +109,7 @@ struct GroupInfoView: View {
                                     }
                                 }
                         }
-                        if canEditGroup {
+                        if canAddMembers {
                         Divider().padding(.leading, 58)
                         Button {
                             showAddMembers = true
@@ -108,6 +131,30 @@ struct GroupInfoView: View {
                         }
                         .buttonStyle(.plain)
                         }
+                    }
+                }
+
+                // Group settings (admins only; not for event chats)
+                if iAmAdmin && !isEvent {
+                    ChatCard {
+                        NavigationLink {
+                            GroupSettingsView(store: store)
+                        } label: {
+                            HStack {
+                                Label("Group settings", systemImage: "gearshape")
+                                    .font(.subheadline)
+                                    .foregroundStyle(Color.primary)
+                                Spacer()
+                                Image(systemName: "chevron.right")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.tertiary)
+                            }
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 4)
                     }
                 }
 
@@ -174,6 +221,13 @@ struct GroupInfoView: View {
             .padding(16)
         }
         .background(Color.phBackground.ignoresSafeArea())
+        .overlay(alignment: .bottom) {
+            if let toast = store.toastMessage {
+                ChatToast(text: toast)
+                    .padding(.bottom, 24)
+            }
+        }
+        .animation(.easeInOut(duration: 0.25), value: store.toastMessage)
         .navigationTitle(isEvent ? "Event info" : "Group info")
         .navigationBarTitleDisplayMode(.inline)
         .alert("Leave \"\(groupName)\"?", isPresented: $showLeaveConfirm) {
@@ -203,6 +257,20 @@ struct GroupInfoView: View {
             Button("Cancel", role: .cancel) { memberToRemove = nil }
         } message: {
             Text("They'll stop receiving messages from this group. You can add them back later.")
+        }
+        .photosPicker(isPresented: $showPhotoPicker, selection: $photoItem, matching: .images)
+        .onChange(of: photoItem) { _, item in
+            guard let item else { return }
+            photoItem = nil
+            Task {
+                isUploadingPhoto = true
+                if let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) {
+                    await store.setGroupPhoto(image)
+                } else {
+                    store.errorMessage = "Couldn't load that photo."
+                }
+                isUploadingPhoto = false
+            }
         }
         .alert("Rename group", isPresented: $showRename) {
             TextField("Group name", text: $newName)
@@ -244,6 +312,13 @@ struct GroupInfoView: View {
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
                     .background(Color.primary, in: Capsule())
+            } else if conversation.isAdmin(uid) {
+                Text("Admin")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(Color.phBrand)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(Color.phBrand.opacity(0.1), in: Capsule())
             }
         }
         .padding(.horizontal, 14)
@@ -251,9 +326,54 @@ struct GroupInfoView: View {
         .accessibilityElement(children: .contain)
         // VoiceOver: swipe up/down on the row and choose "Remove from group".
         .accessibilityActions {
-            if iAmCreator && uid != myId {
+            if iAmAdmin && uid != myId && !isEvent && uid != conversation.createdBy {
+                Button(conversation.isAdmin(uid) ? "Dismiss as admin" : "Make group admin") {
+                    Task { await store.setAdmin(!conversation.isAdmin(uid), uid: uid) }
+                }
+            }
+            if canRemove(uid) {
                 Button("Remove from group") { memberToRemove = uid }
             }
+        }
+    }
+
+    /// Group photo: tap to change it (if you're allowed to edit group info).
+    @ViewBuilder
+    private var groupPhoto: some View {
+        let avatar = ChatAvatar(name: groupName, seed: conversation.id, isGroup: true,
+                                photoURL: conversation.photoURL, size: 72)
+            .overlay {
+                if isUploadingPhoto {
+                    Circle().fill(.black.opacity(0.35))
+                    ProgressView().tint(.white)
+                }
+            }
+        if canEditInfo && !isEvent {
+            Menu {
+                Button(conversation.photoURL == nil ? "Add group photo" : "Change photo", systemImage: "photo") {
+                    showPhotoPicker = true
+                }
+                if conversation.photoURL != nil {
+                    Button("Remove photo", systemImage: "trash", role: .destructive) {
+                        Task { await store.removeGroupPhoto() }
+                    }
+                }
+            } label: {
+                avatar
+                    .overlay(alignment: .bottomTrailing) {
+                        Image(systemName: "camera.fill")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .frame(width: 26, height: 26)
+                            .background(Color.phBrand, in: Circle())
+                            .overlay(Circle().stroke(Color.phBackground, lineWidth: 2))
+                    }
+            }
+            .disabled(isUploadingPhoto)
+            .accessibilityLabel("Group photo")
+            .accessibilityHint("Change the group photo")
+        } else {
+            avatar
         }
     }
 

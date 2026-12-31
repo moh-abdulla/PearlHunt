@@ -33,74 +33,102 @@ final class F8EditPostViewModel {
         post.isHighlight ? f8HighlightLimit : f8TextLimit
     }
 
-    var canSave: Bool {
-        !saving
-        && !loadingPhotos
-        && (!post.isHighlight || (1...3).contains(photoCount))
-        && caption.count <= captionLimit
-        && (!post.isHighlight || !caption.trimmingCharacters(
-            in: .whitespacesAndNewlines
-        ).isEmpty)
+    func canEditContent(at date: Date = .now) -> Bool {
+        F8CommentThreadLogic.canEdit(post.createdAt, now: date)
+    }
+
+    private var visibilityChanged: Bool {
+        !post.isHighlight && visibility != post.tag
+            && ["Public", "Friends only"].contains(visibility)
+    }
+
+    func canSave(at date: Date = .now) -> Bool {
+        guard !saving, !loadingPhotos else { return false }
+
+        if !canEditContent(at: date) {
+            return visibilityChanged
+        }
+
+        return (post.isHighlight ? (1...3).contains(photoCount) : photoCount <= 3)
+            && caption.count <= captionLimit
+            && (!post.isHighlight || !caption.trimmingCharacters(
+                in: .whitespacesAndNewlines
+            ).isEmpty)
     }
 
     func save(session: SessionStore, onSave: @escaping @MainActor (F8Post) -> Void) {
-        guard canSave else { return }
+
+        guard canSave() else { return }
+
+        guard let uid = session.currentUser?.id, post.authorID == uid else {
+            saveError = "You cannot edit this post."
+            return
+        }
+
+        let contentAllowed = canEditContent()
+        let text = caption.trimmingCharacters(in: .whitespacesAndNewlines)
+        let requestedVisibility = visibility
+        let changeVisibility = visibilityChanged
+
+        let changeContent = contentAllowed && (
+            text != post.caption ||
+            (existingURLs != (post.highlightPhotoURLs ?? []) || !newPhotos.isEmpty)
+        )
 
         saving = true
-
-        let text = caption.trimmingCharacters(
-            in: .whitespacesAndNewlines
-        )
 
         Task { @MainActor in
 
             defer { saving = false }
 
             do {
-
-                if post.isHighlight {
-
-                    while let photo = newPhotos.first {
-
-                        let url = try await F8CommunityService.uploadPhoto(photo)
-                        existingURLs.append(url)
-                        newPhotos.removeFirst()
-                    }
-                }
-
-                guard let uid = session.currentUser?.id,
-                      post.authorID == uid else {
-
-                    throw NSError(
-                        domain: "F8Edit",
-                        code: 1,
-                        userInfo: [
-                            NSLocalizedDescriptionKey:
-                                "You cannot edit this post."
-                        ]
-                    )
-                }
-
                 var updated = post
 
-                updated.caption = text
+                if changeContent {
 
-                if post.isHighlight {
+                    guard canEditContent() else {
+                        saveError = "The five-minute editing period has ended."
+                        return
+                    }
 
-                    updated.highlightPhotoURLs = existingURLs
+                    if existingURLs != (post.highlightPhotoURLs ?? []) || !newPhotos.isEmpty {
+                        while let photo = newPhotos.first {
 
-                } else {
+                            guard canEditContent() else {
+                                saveError = "The five-minute editing period has ended."
+                                return
+                            }
 
-                    updated.tag = visibility
+                            let url = try await F8CommunityService.uploadPhoto(photo)
+
+                            existingURLs.append(url)
+                            newPhotos.removeFirst()
+                        }
+
+                        updated.highlightPhotoURLs = existingURLs
+                    }
+
+                    guard session.currentUser?.id == uid else { return }
+
+                    updated.caption = text
+                    updated.edited = true
+
+                    if changeVisibility {
+                        updated.tag = requestedVisibility
+                    }
+
+                    try await F8CommunityService.updatePost(updated)
+
+                } else if changeVisibility {
+
+                    guard session.currentUser?.id == uid else { return }
+
+                    updated.tag = requestedVisibility
+
+                    try await F8CommunityService.updatePostVisibility(updated)
                 }
 
-                updated.edited = true
-
-                try await F8CommunityService.updatePost(updated)
-
-                guard session.currentUser?.id == uid else {
-                    return
-                }
+                guard session.currentUser?.id == uid else { return }
 
                 onSave(updated)
 
@@ -111,7 +139,7 @@ final class F8EditPostViewModel {
     }
 
     func loadPhotos(_ items: [PhotosPickerItem]) {
-        guard !items.isEmpty else { return }
+        guard !items.isEmpty, canEditContent() else { return }
 
         loadingPhotos = true
 
@@ -124,7 +152,7 @@ final class F8EditPostViewModel {
 
             for item in items {
 
-                guard photoCount < 3 else { break }
+                guard photoCount < 3, canEditContent() else { break }
 
                 if let raw = try? await item.loadTransferable(
                     type: Data.self
@@ -134,7 +162,7 @@ final class F8EditPostViewModel {
                     compressionQuality: 0.65
                 ) {
 
-                    newPhotos.append(data)
+                    if canEditContent() { newPhotos.append(data) }
                 }
             }
         }

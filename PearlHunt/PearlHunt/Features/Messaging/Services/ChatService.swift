@@ -267,10 +267,48 @@ nonisolated struct ChatService {
     // MARK: - Messages
 
     func sendText(_ text: String, in conversation: Conversation, senderId: String, senderName: String,
-                  replyTo: ChatMessage.ReplyPreview? = nil) async throws {
-        let message = ChatMessage(senderId: senderId, senderName: senderName, kind: .text,
+                  replyTo: ChatMessage.ReplyPreview? = nil,
+                  mentions: [String] = [], mentionsEveryone: Bool = false) async throws {
+        var message = ChatMessage(senderId: senderId, senderName: senderName, kind: .text,
                                   text: text, photoURL: nil, sentAt: .now, replyTo: replyTo)
+        if !mentions.isEmpty { message.mentions = mentions }
+        if mentionsEveryone { message.mentionsEveryone = true }
         try await send(message, preview: text, in: conversation)
+    }
+
+    /// Sends a poll into the chat.
+    func sendPoll(_ poll: ChatPoll, in conversation: Conversation, senderId: String, senderName: String) async throws {
+        var message = ChatMessage(senderId: senderId, senderName: senderName, kind: .poll,
+                                  text: poll.question, photoURL: nil, sentAt: .now)
+        message.poll = poll
+        try await send(message, preview: "📊 \(poll.question)", in: conversation)
+    }
+
+    /// Saves my choices on a poll (an empty list removes my vote).
+    func setVotes(_ options: [Int], messageId: String, conversationId: String, uid: String) async throws {
+        try await messages(of: conversationId).document(messageId).updateData([
+            "votes.\(uid)": options.isEmpty ? FieldValue.delete() as Any : options as Any
+        ])
+    }
+
+    // MARK: - Group admins, photo, settings
+
+    func setAdmin(_ isAdmin: Bool, uid: String, conversationId: String) async throws {
+        try await conversations.document(conversationId).updateData([
+            "adminIds": isAdmin ? FieldValue.arrayUnion([uid]) : FieldValue.arrayRemove([uid])
+        ])
+    }
+
+    func setGroupPhoto(_ url: String?, conversationId: String) async throws {
+        try await conversations.document(conversationId).updateData([
+            "photoURL": url.map { $0 as Any } ?? FieldValue.delete() as Any
+        ])
+    }
+
+    func setGroupSettings(_ settings: GroupSettings, conversationId: String) async throws {
+        try await conversations.document(conversationId).updateData([
+            "settings": try Firestore.Encoder().encode(settings)
+        ])
     }
 
     func sendPhoto(url: String, in conversation: Conversation, senderId: String, senderName: String,
@@ -348,8 +386,114 @@ nonisolated struct ChatService {
     }
 
     /// Clears my unread badge for this chat.
+    /// Clears my unread badge and records when I read the chat (for "Seen" receipts).
     func markRead(conversationId: String, uid: String) async throws {
-        try await conversations.document(conversationId).updateData(["unread.\(uid)": 0])
+        try await conversations.document(conversationId).updateData([
+            "unread.\(uid)": 0,
+            "readAt.\(uid)": Timestamp(date: .now),
+            "markedUnreadBy": FieldValue.arrayRemove([uid])
+        ])
+    }
+
+    // MARK: - Chat list (pin, archive, mark unread, delete) — only affects me
+
+    func setPinned(_ pinned: Bool, conversationId: String, uid: String) async throws {
+        try await conversations.document(conversationId).updateData([
+            "pinnedAt.\(uid)": pinned ? Timestamp(date: .now) as Any : FieldValue.delete() as Any
+        ])
+    }
+
+    func setArchived(_ archived: Bool, conversationId: String, uid: String) async throws {
+        var updates: [String: Any] = [
+            "archivedBy": archived ? FieldValue.arrayUnion([uid]) : FieldValue.arrayRemove([uid])
+        ]
+        if archived { updates["pinnedAt.\(uid)"] = FieldValue.delete() }   // archived chats can't stay pinned
+        try await conversations.document(conversationId).updateData(updates)
+    }
+
+    func setMarkedUnread(_ unread: Bool, conversationId: String, uid: String) async throws {
+        try await conversations.document(conversationId).updateData([
+            "markedUnreadBy": unread ? FieldValue.arrayUnion([uid]) : FieldValue.arrayRemove([uid])
+        ])
+    }
+
+    /// "Delete chat": hides it from my list only. Other members keep the chat and its messages,
+    /// and it comes back for me when a new message arrives.
+    func hideChat(conversationId: String, uid: String) async throws {
+        try await conversations.document(conversationId).updateData([
+            "hiddenAt.\(uid)": Timestamp(date: .now),
+            "unread.\(uid)": 0,
+            "pinnedAt.\(uid)": FieldValue.delete(),
+            "archivedBy": FieldValue.arrayRemove([uid]),
+            "markedUnreadBy": FieldValue.arrayRemove([uid])
+        ])
+    }
+
+    /// The last few messages, read once (for the long-press preview — doesn't mark anything as read).
+    func fetchRecentMessages(in conversationId: String, limit: Int = 12) async throws -> [ChatMessage] {
+        let snapshot = try await messages(of: conversationId)
+            .order(by: "sentAt", descending: true)
+            .limit(to: limit)
+            .getDocuments()
+        return snapshot.documents.compactMap { doc -> ChatMessage? in
+            guard var message = try? doc.data(as: ChatMessage.self) else { return nil }
+            message.id = doc.documentID
+            return message
+        }.reversed()
+    }
+
+    // MARK: - Reactions, stars, pins, forwarding
+
+    /// Sets my reaction on a message (`nil` removes it).
+    func setReaction(_ emoji: String?, messageId: String, conversationId: String, uid: String) async throws {
+        try await messages(of: conversationId).document(messageId).updateData([
+            "reactions.\(uid)": emoji.map { $0 as Any } ?? (FieldValue.delete() as Any)
+        ])
+    }
+
+    /// Stars (saves) or unstars a message for me only.
+    func setStarred(_ starred: Bool, messageId: String, conversationId: String, uid: String) async throws {
+        try await messages(of: conversationId).document(messageId).updateData([
+            "starredBy": starred ? FieldValue.arrayUnion([uid]) : FieldValue.arrayRemove([uid])
+        ])
+    }
+
+    /// Pins a message at the top of the chat (any chat; event hosts use announcements).
+    func pinMessage(_ message: ChatMessage, in conversationId: String) async throws {
+        let pinned = ChatAnnouncement(messageId: message.id, text: message.previewText,
+                                      senderName: message.senderName, pinnedAt: .now)
+        try await conversations.document(conversationId).updateData([
+            "pinnedMessage": try Firestore.Encoder().encode(pinned)
+        ])
+    }
+
+    func unpinMessage(in conversationId: String) async throws {
+        try await conversations.document(conversationId).updateData(["pinnedMessage": FieldValue.delete()])
+    }
+
+    /// Sends a copy of a message to another chat, marked "Forwarded".
+    func forward(_ original: ChatMessage, to conversation: Conversation,
+                 senderId: String, senderName: String) async throws {
+        var copy = ChatMessage(senderId: senderId, senderName: senderName, kind: original.kind,
+                               text: original.text, photoURL: original.photoURL, sentAt: .now,
+                               activity: original.activity)
+        copy.forwarded = true
+        try await send(copy, preview: original.previewText, in: conversation)
+    }
+
+    // MARK: - Online / last seen
+
+    /// "I'm here": saves when I was last active (shown as "online" / "last seen …").
+    func touchPresence(uid: String) async {
+        try? await db.collection(ChatCollections.users).document(uid)
+            .updateData(["lastActiveAt": Timestamp(date: .now)])
+    }
+
+    /// Live "last active" time of one person.
+    func listenToPresence(of uid: String, onChange: @escaping @Sendable (Date?) -> Void) -> ListenerRegistration {
+        db.collection(ChatCollections.users).document(uid).addSnapshotListener { snapshot, _ in
+            onChange((snapshot?.data()?["lastActiveAt"] as? Timestamp)?.dateValue())
+        }
     }
 
     // MARK: - Group settings
@@ -381,6 +525,7 @@ nonisolated struct ChatService {
             "memberIds": FieldValue.arrayRemove([uid]),
             "mutedBy": FieldValue.arrayRemove([uid]),
             "mutedUntil.\(uid)": FieldValue.delete(),
+            "adminIds": FieldValue.arrayRemove([uid]),
             "unread.\(uid)": FieldValue.delete()
         ])
     }
@@ -405,6 +550,7 @@ nonisolated struct ChatService {
             "memberIds": FieldValue.arrayRemove([uid]),
             "mutedBy": FieldValue.arrayRemove([uid]),
             "mutedUntil.\(uid)": FieldValue.delete(),
+            "adminIds": FieldValue.arrayRemove([uid]),
             "unread.\(uid)": FieldValue.delete()
         ])
     }

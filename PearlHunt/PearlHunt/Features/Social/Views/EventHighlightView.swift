@@ -8,6 +8,10 @@ import PhotosUI
 struct F8HighlightView: View {
 
     @Environment(\.dismiss) private var dismiss
+    // F10 (Hadi): the host picks one of their own verified events instead of typing a name.
+    @Environment(SessionStore.self) private var session
+    @State private var hostEvents: [CommunityEvent] = []
+    @State private var eventsLoaded = false
 
     let onPublish: @MainActor @Sendable (String, String, [Data]) async throws -> Void
 
@@ -51,114 +55,89 @@ struct F8HighlightView: View {
                         .font(.system(size: 13))
                         .foregroundStyle(Color.phInk2)
 
-                    TextField(
-                        "Event name",
-                        text: $model.event
-                    )
-                    .padding(12)
-                    .background(
-                        Color.phSurface,
-                        in: RoundedRectangle(
-                            cornerRadius: 12
-                        )
-                    )
-                    .overlay {
-
-                        RoundedRectangle(cornerRadius: 12)
-                            .strokeBorder(Color.phLine)
-                    }
+                    eventPicker
 
                     Text("PHOTOS")
-                        .font(.system(
-                            size: 12,
-                            weight: .semibold
-                        ))
+                        .font(.phCaption)
                         .foregroundStyle(Color.phInk2)
 
                     ScrollView(.horizontal) {
-
                         HStack(spacing: 10) {
 
-                            ForEach(
-                                model.photos.indices,
-                                id: \.self
-                            ) { index in
+                            ForEach(model.photos.indices, id: \.self) { i in
+                                if let photo = UIImage(data: model.photos[i]) {
 
-                                if let image = UIImage(
-                                    data: model.photos[index]
-                                ) {
-
-                                    Image(uiImage: image)
+                                    Image(uiImage: photo)
                                         .resizable()
                                         .scaledToFill()
-                                        .frame(
-                                            width: 100,
-                                            height: 100
-                                        )
+                                        .frame(width: 100, height: 100)
                                         .clipped()
                                         .clipShape(
-                                            RoundedRectangle(
-                                                cornerRadius: 12
-                                            )
+                                            RoundedRectangle(cornerRadius: 12)
                                         )
+                                        .overlay(alignment: .topTrailing) {
+
+                                            Button {
+                                                model.photos.remove(at: i)
+                                            } label: {
+                                                Image(systemName: "xmark.circle.fill")
+                                                    .foregroundStyle(
+                                                        Color.white,
+                                                        Color.phInk
+                                                    )
+                                                    .padding(5)
+                                            }
+                                            .buttonStyle(.plain)
+                                            .accessibilityLabel("Remove photo")
+                                            .disabled(
+                                                model.loading || model.publishing
+                                            )
+                                        }
                                 }
                             }
 
-                            PhotosPicker(
-                                selection: $model.selections,
-                                maxSelectionCount: 3,
-                                matching: .images
-                            ) {
+                            if model.photos.count < 3 {
 
-                                VStack(spacing: 6) {
+                                PhotosPicker(
+                                    selection: $model.selections,
+                                    maxSelectionCount: 3 - model.photos.count,
+                                    matching: .images
+                                ) {
+                                    VStack(spacing: 6) {
 
-                                    Image(systemName: "plus")
-                                        .font(.system(size: 22))
+                                        Image(systemName: "plus")
 
-                                    Text("Add photos")
-                                        .font(.system(size: 12))
-                                }
-                                .foregroundStyle(Color.phInk2)
-                                .frame(
-                                    width: 100,
-                                    height: 100
-                                )
-                                .background(
-                                    Color.phSand,
-                                    in: RoundedRectangle(
-                                        cornerRadius: 12
+                                        Text("Add photos")
+                                            .font(.phCaption)
+                                    }
+                                    .foregroundStyle(Color.phInk2)
+                                    .frame(width: 100, height: 100)
+                                    .background(
+                                        Color.phSand,
+                                        in: RoundedRectangle(cornerRadius: 12)
                                     )
+                                }
+                                .buttonStyle(.plain)
+                                .disabled(
+                                    model.loading || model.publishing
                                 )
                             }
-                            .buttonStyle(.plain)
                         }
                     }
                     .scrollIndicators(.hidden)
 
-                    if !model.photos.isEmpty {
-
-                        Button("Remove all photos") {
-
-                            model.selections = []
-                            model.photos = []
-                            model.photoError = false
-                        }
-                        .font(.phFootnote)
-                        .foregroundStyle(Color.phBrand)
-                    }
+                    Text("\(model.photos.count) / 3 photos")
+                        .font(.phCaption)
+                        .foregroundStyle(Color.phInk2)
 
                     if model.loading {
-
                         ProgressView()
                     }
 
                     if model.photoError {
-
-                        Text(
-                            "Some photos could not be loaded."
-                        )
-                        .font(.system(size: 12))
-                        .foregroundStyle(Color.phBrand)
+                        Text("Some photos could not be loaded.")
+                            .font(.phCaption)
+                            .foregroundStyle(Color.phBrand)
                     }
 
                     Text("Caption")
@@ -255,6 +234,72 @@ struct F8HighlightView: View {
         .onChange(of: model.selections) { _, items in
 
             model.loadPhotos(items)
+        }
+    }
+}
+
+
+// MARK: - Event picker (F10 · Hadi)
+
+extension F8HighlightView {
+    /// The host's verified events, newest first. Highlights are for events that really happened
+    /// or are happening, so pending and rejected events aren't listed.
+    @ViewBuilder
+    var eventPicker: some View {
+        let verified = hostEvents
+            .filter { $0.status == .verified }
+            .sorted { $0.eventDate > $1.eventDate }
+        Menu {
+            ForEach(verified) { event in
+                Button {
+                    model.event = event.title
+                } label: {
+                    if model.event == event.title {
+                        Label(event.title, systemImage: "checkmark")
+                    } else {
+                        Text("\(event.title) · \(event.eventDate.formatted(.dateTime.day().month(.abbreviated)))")
+                    }
+                }
+            }
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "calendar")
+                    .foregroundStyle(Color.phInk2)
+                Text(model.event.isEmpty ? (verified.isEmpty ? "No events yet" : "Choose one of your events") : model.event)
+                    .font(.system(size: 15))
+                    .foregroundStyle(model.event.isEmpty ? Color.phInk3 : Color.phInk)
+                    .lineLimit(1)
+                Spacer()
+                if !eventsLoaded {
+                    ProgressView()
+                } else {
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Color.phInk2)
+                }
+            }
+            .padding(12)
+            .frame(minHeight: 48)
+            .background(Color.phSurface, in: RoundedRectangle(cornerRadius: 12))
+            .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Color.phLine) }
+            .contentShape(Rectangle())
+        }
+        .disabled(verified.isEmpty || model.publishing)
+        .accessibilityLabel("Event")
+        .accessibilityValue(model.event.isEmpty ? "None chosen" : model.event)
+        .task {
+            guard !eventsLoaded, let uid = session.currentUser?.id else { return }
+            hostEvents = (try? await CommunityEventService().myEvents(hostId: uid)) ?? []
+            eventsLoaded = true
+            // Pick the latest event straight away when there's only one choice.
+            let choices = hostEvents.filter { $0.status == .verified }
+            if model.event.isEmpty, choices.count == 1 { model.event = choices[0].title }
+        }
+
+        if eventsLoaded && verified.isEmpty {
+            Text("Highlights are for your verified events. Create one in the Events tab first.")
+                .font(.phCaption)
+                .foregroundStyle(Color.phInk2)
         }
     }
 }

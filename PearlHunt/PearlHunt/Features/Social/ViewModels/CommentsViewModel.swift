@@ -19,8 +19,13 @@ final class F8CommentsViewModel {
         self.comments = comments.wrappedValue
     }
 
+    private var commentsRevision = UUID()
+    var loadingComments = false
+    var commentsLoadFailed = false
+
     private(set) var comments: [F8Comment] {
         didSet {
+            commentsRevision = UUID()
             commentsBinding.wrappedValue = comments
         }
     }
@@ -120,6 +125,63 @@ final class F8CommentsViewModel {
 
     func creatorLiked(_ comment: F8Comment) -> Bool {
         post.authorID.map { comment.likedBy?.contains($0) == true } ?? false
+    }
+
+    func refreshComments() async {
+        guard isPersistedPost, let uid = userID,
+              !loadingComments, !savingComment else { return }
+        loadingComments = true
+        commentsLoadFailed = false
+        defer { loadingComments = false }
+
+        let revision = commentsRevision
+
+        do {
+            let documents = try await F8CommunityService.loadCommentsFromServer(post.id)
+            var fetched: [F8Comment] = []
+
+            for document in documents {
+                guard !Task.isCancelled, userID == uid else { return }
+                var item = try document.data(as: F8Comment.self)
+
+                if let author = item.authorID,
+                   blockedIDs.contains(author) || BlockList.shared.isBlocked(author) {
+                    continue
+                }
+
+                let status = try await f8ReadReports(
+                    document.reference.collection("reports"), uid: uid
+                )
+
+                item.remoteReportCount = status.0
+                item.reports = status.1
+                fetched.append(item)
+            }
+
+            guard !Task.isCancelled, userID == uid,
+                  !savingComment, commentsRevision == revision else { return }
+
+            let previous = Dictionary(uniqueKeysWithValues: comments.map { ($0.id, $0) })
+
+            comments = fetched.map { value in
+                var item = value
+                if !item.isDeleted {
+                    item.likedBy = previous[item.id]?.likedBy ?? item.likedBy
+                }
+                return item
+            }.sorted { $0.createdAt < $1.createdAt }
+
+            loadedLikeIDs.formIntersection(Set(comments.map(\.id)))
+
+        } catch {
+            if !Task.isCancelled && userID == uid {
+                commentsLoadFailed = true
+                commentError = error.localizedDescription
+            }
+            return
+        }
+
+        await loadLikes()
     }
 
     func loadLikes() async {

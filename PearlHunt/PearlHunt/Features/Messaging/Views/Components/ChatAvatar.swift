@@ -2,7 +2,7 @@ import SwiftUI
 import FirebaseFirestore
 
 /// Round avatar like the prototype: pastel circle with coloured initials,
-/// a pink circle with a people icon for groups, or the user's photo if they have one.
+/// a pink circle with a people icon for groups, or the user's / group's photo if there is one.
 /// If no photo is passed in, it looks up the person's profile photo by their uid (`seed`),
 /// so photos also show in the chat list, chat header and Group info.
 struct ChatAvatar: View {
@@ -22,17 +22,16 @@ struct ChatAvatar: View {
         ZStack {
             Circle().fill(palette.background)
 
-            if isGroup {
-                Image(systemName: "person.2")
-                    .font(.system(size: size * 0.4, weight: .medium))
-                    .foregroundStyle(Color.phBrand)
-            } else if let shownPhotoURL, let url = URL(string: shownPhotoURL) {
+            if let shownPhotoURL, let url = URL(string: shownPhotoURL) {
+                // A person's photo, or a group photo set in Group info.
                 AsyncImage(url: url) { image in
                     image.resizable().scaledToFill()
                 } placeholder: {
-                    initialsText
+                    if isGroup { groupIcon } else { initialsText }
                 }
                 .clipShape(Circle())
+            } else if isGroup {
+                groupIcon
             } else {
                 initialsText
             }
@@ -44,6 +43,12 @@ struct ChatAvatar: View {
                 await UserPhotoCache.shared.load(seed)
             }
         }
+    }
+
+    private var groupIcon: some View {
+        Image(systemName: "person.2")
+            .font(.system(size: size * 0.4, weight: .medium))
+            .foregroundStyle(Color.phBrand)
     }
 
     private var initialsText: some View {

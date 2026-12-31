@@ -43,9 +43,10 @@ struct AppRouter: View {
                 SimpleAuthView()
                     .phAdaptiveWidth(560)
             case .signedIn(let user):
-                // F5 (Hadi): first time with "Continue with Apple" → choose account type and set up the profile.
-                if session.needsProfileSetup {
-                    AppleAccountSetupView()
+                // F9: an admin suspended this account (admins themselves are never stopped).
+                if user.isSuspended && user.role != .admin {
+                    SuspendedAccountView(user: user)
+                        .phAdaptiveWidth(560)
                 // F5 (Hadi): new accounts verify their email once, right after signing up.
                 } else if needsEmailVerification {
                     VerificationPendingView()

@@ -36,6 +36,8 @@ struct ChangePasswordView: View {
                     .disabled(newPassword != confirmPassword || newPassword.count < 6)
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(Color("AppBackground").ignoresSafeArea())
             .navigationTitle("Change Password")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

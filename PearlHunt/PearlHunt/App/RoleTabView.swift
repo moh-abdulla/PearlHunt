@@ -20,16 +20,23 @@ struct ExplorerTabs: View {
     /// This is shared by Discover and Map (F1), so both tabs show the same activities and saved hearts.
     @State private var discoveryStore = DiscoveryStore()
     @State private var explorerLocation = ExplorerLocation()
+    @State private var selectedTab = 0
+    @State private var feedCache = F8FeedCache()
 
     /// The device's real width class; the TabView itself is told it's compact (see `phBottomTabBar`).
     @Environment(\.horizontalSizeClass) private var sizeClass
 
     var body: some View {
-        TabView {
-            Tab("Discover", systemImage: "safari") { DiscoveryHomeView().phTabContent(sizeClass) }
-            Tab("Map", systemImage: "map") { ExplorerMapView().environment(\.horizontalSizeClass, sizeClass) }
-            Tab("Feed", systemImage: "person.2") { SocialHomeView().phTabContent(sizeClass) }   // Feed | Messages (F8 + F6)
-            Tab("Profile", systemImage: "person.crop.circle") { ProfileHomeView().phTabContent(sizeClass) }   // includes Hobby Log
+        TabView(selection: $selectedTab) {
+            Tab("Discover", systemImage: "safari", value: 0) { DiscoveryHomeView().phTabContent(sizeClass) }
+            Tab("Map", systemImage: "map", value: 1) { ExplorerMapView().environment(\.horizontalSizeClass, sizeClass) }
+            Tab("Feed", systemImage: "person.2", value: 2) {
+                SocialHomeView(isActive: selectedTab == 2, feedCache: feedCache).phTabContent(sizeClass)
+            }
+            Tab("Profile", systemImage: "person.crop.circle", value: 3) { ProfileHomeView().phTabContent(sizeClass) }
+        }
+        .onChange(of: selectedTab) { old, new in
+            if old == 2 && new != 2 { feedCache.noteLeaving() }
         }
         .phBottomTabBar()
         .tint(.phBrand)
@@ -94,14 +101,22 @@ struct ProviderTabs: View {
 }
 
 struct HostTabs: View {
-    /// The device's real width class; the TabView itself is told it's compact (see `phBottomTabBar`).
+    @State private var selectedTab = 0
+    @State private var feedCache = F8FeedCache()
+
+    /// Restore the device width class inside tab content.
     @Environment(\.horizontalSizeClass) private var sizeClass
 
     var body: some View {
-        TabView {
-            Tab("Events", systemImage: "calendar.badge.plus") { CommunityEventsHomeView().phTabContent(sizeClass) }
-            Tab("Feed", systemImage: "person.2") { SocialHomeView().phTabContent(sizeClass) }   // Feed | Messages (F8 + F6)
-            Tab("Account", systemImage: "person.crop.circle") { ProfileHomeView().phTabContent(sizeClass) }
+        TabView(selection: $selectedTab) {
+            Tab("Events", systemImage: "calendar.badge.plus", value: 0) { CommunityEventsHomeView().phTabContent(sizeClass) }
+            Tab("Feed", systemImage: "person.2", value: 1) {
+                SocialHomeView(isActive: selectedTab == 1, feedCache: feedCache).phTabContent(sizeClass)
+            }
+            Tab("Account", systemImage: "person.crop.circle", value: 2) { ProfileHomeView().phTabContent(sizeClass) }
+        }
+        .onChange(of: selectedTab) { old, new in
+            if old == 1 && new != 1 { feedCache.noteLeaving() }
         }
         .phBottomTabBar()
         .tint(.phBrand)
@@ -114,17 +129,17 @@ struct AdminTabs: View {
 
     var body: some View {
         TabView {
+            // F9 / F10 admin (see Features/Admin). Reviews (F7) are inside Reports.
             Tab("Home", systemImage: "chart.bar") { AdminHomeView().phTabContent(sizeClass) }
-            Tab("Listings", systemImage: "list.bullet.rectangle") { AdminHomeView(startPage: .listings).phTabContent(sizeClass) }
-            Tab("Reports", systemImage: "flag") { AdminReportsHomeView().phTabContent(sizeClass) }   // F7 review reports + listing reports
-            Tab("Users", systemImage: "person.3") { AdminUserDirectoryView().phTabContent(sizeClass) }
-            Tab("Log", systemImage: "doc.text") { AdminHomeView(startPage: .log).phTabContent(sizeClass) }
+            Tab("Listings", systemImage: "list.bullet.rectangle") { AdminListingsView().phTabContent(sizeClass) }
+            Tab("Reports", systemImage: "flag") { AdminReportsView().phTabContent(sizeClass) }
+            Tab("Users", systemImage: "person.3") { AdminUsersView().phTabContent(sizeClass) }
+            Tab("Log", systemImage: "doc.text") { AdminAuditLogView().phTabContent(sizeClass) }
         }
         .phBottomTabBar()
         .tint(.phBrand)
     }
 }
-
 
 #Preview("Explorer") { RoleTabView(role: .explorer).environment(SessionStore()) }
 #Preview("Admin") { RoleTabView(role: .admin).environment(SessionStore()) }

@@ -15,7 +15,7 @@ final class ConversationsStore {
 
     /// Total unread across all chats (handy for a tab badge later).
     func totalUnread(for uid: String) -> Int {
-        conversations.reduce(0) { $0 + ($1.isMuted(for: uid) ? 0 : $1.unreadCount(for: uid)) }
+        conversations.reduce(0) { $0 + ($1.isMuted(for: uid) || $1.isArchived(for: uid) ? 0 : $1.unreadCount(for: uid)) }
     }
 
     func start(uid: String) {

@@ -14,9 +14,14 @@ final class F8CommunityViewModel {
     var selectedCommentPost: F8Post?
     var selectedTab = 0
     private(set) var posts: [F8Post] = []
+    private var commentRevisions: [UUID: UUID] = [:]
     var friendIDs: Set<String> = []
     var blockedIDs: Set<String> = []
     var databaseBusy = false
+    private(set) var postLikesBusy: Set<UUID> = []
+    private var postLikesLoaded: Set<UUID> = []
+    private var postLikeRevision: [UUID: UUID] = [:]
+    var detailLikeError: String?
     var databaseError: String?
 
     var showSharePreview = false
@@ -84,6 +89,7 @@ final class F8CommunityViewModel {
     }
 
     func setComments(_ updated: [F8Comment], for postID: UUID) {
+        commentRevisions[postID] = UUID()
         if let index = posts.firstIndex(where: { $0.id == postID }) {
             posts[index].commentEntries = updated
         }
@@ -121,57 +127,61 @@ final class F8CommunityViewModel {
     func publish(
         caption: String,
         visibility: String,
-        entry: HobbyEntry? = nil,
-        event: String? = nil,
-        photos: [Data] = []
-    ) {
+        entry: HobbyEntry,
+        photos: [Data]
+    ) async throws {
 
-        guard let user = session.currentUser,
+        guard !databaseBusy,
+              let user = session.currentUser,
               let uid = user.id,
-              caption.count <= f8TextLimit else {
-            return
+              user.role == .explorer,
+              entry.userId == uid,
+              caption.count <= f8TextLimit,
+              photos.count <= 3,
+              ["Public", "Friends only"].contains(visibility) else {
+
+            throw F8HighlightPublishError.unavailable
         }
 
-        guard event == nil
-                ? user.role == .explorer
-                : user.role == .host else {
-            return
+        databaseBusy = true
+        defer { databaseBusy = false }
+
+        var urls: [String] = []
+
+        for photo in photos {
+            urls.append(
+                try await F8CommunityService.uploadPhoto(photo)
+            )
         }
 
-        if let entry, entry.userId != uid { return }
-
-        let initials = user.fullName
-            .split(separator: " ")
-            .prefix(2)
-            .map {
-                String($0.prefix(1))
-            }
-            .joined()
-            .uppercased()
+        guard userID == uid else {
+            throw F8HighlightPublishError.unavailable
+        }
 
         let post = F8Post(
-            initials: initials,
+            initials: user.initials,
             name: user.fullName,
             time: "Just now",
             tag: visibility,
             caption: caption,
-            imageName: event == nil
-                ? "ReviewVase"
-                : "ReviewStore",
+            imageName: "ReviewVase",
             likes: 0,
-            isHighlight: event != nil,
+            isHighlight: false,
             authorID: uid,
-            eventName: event,
-            photos: photos,
-            activityTitle: entry?.title,
-            activityCategory: entry?.category,
-            activityPhotoURL: entry?.photoURL
+            activityTitle: entry.title,
+            activityCategory: entry.category,
+            activityPhotoURL: entry.photoURL,
+            highlightPhotoURLs: urls.isEmpty ? nil : urls
         )
 
-        storeMyPost(
-            post,
-            message: "Shared! Your post is live."
-        )
+        try await F8CommunityService.savePost(post)
+
+        guard userID == uid else { return }
+
+        posts.insert(post, at: 0)
+        selectedTab = 0
+
+        showNotice("Shared! Your post is live.")
     }
 
     // MARK: - Publish Event Highlight
@@ -242,22 +252,27 @@ final class F8CommunityViewModel {
     // MARK: - Firestore
 
     @MainActor
-    func loadMyPosts() async {
-        posts = []
-        friendIDs = []
-        blockedIDs = []
-        guard let uid = userID else { return }
+    func loadMyPosts(preserveExisting: Bool = false) async -> Bool {
+        postLikesLoaded.removeAll()
+        if !preserveExisting {
+            posts = []
+            friendIDs = []
+            blockedIDs = []
+        }
+        guard let uid = userID else { return false }
         BlockList.shared.start(uid: uid)
         databaseBusy = true
         defer { databaseBusy = false }
         do {
             let saved = try await F8CommunityService.ownPosts(uid: uid)
-            guard !Task.isCancelled, userID == uid else { return }
-            posts = saved.sorted { $0.createdAt > $1.createdAt }
+            guard !Task.isCancelled, userID == uid else { return false }
+            if !preserveExisting {
+                posts = saved.sorted { $0.createdAt > $1.createdAt }
+            }
 
             let friendships = try await f8LoadFriendships(uid)
 
-            guard !Task.isCancelled, userID == uid else { return }
+            guard !Task.isCancelled, userID == uid else { return false }
 
             friendIDs = Set(friendships
                 .filter { $0.status == "accepted" }
@@ -277,7 +292,7 @@ final class F8CommunityViewModel {
 
             let publicPosts = try await F8CommunityService.publicPosts()
 
-            guard !Task.isCancelled, userID == uid else { return }
+            guard !Task.isCancelled, userID == uid else { return false }
 
             var combined: [UUID: F8Post] = [:]
 
@@ -294,17 +309,35 @@ final class F8CommunityViewModel {
                 $0.createdAt > $1.createdAt
             }
 
-            posts = feed
+            let previous = preserveExisting
+                ? Dictionary(uniqueKeysWithValues: posts.map { ($0.id, $0) })
+                : [:]
+            postLikesLoaded.removeAll()
+            posts = feed.map { value in
+                var updated = value
+                if let cached = previous[value.id] {
+                    updated.likedBy = cached.likedBy
+                    updated.commentEntries = cached.commentEntries
+                    updated.reports = cached.reports
+                    updated.remoteReportCount = cached.remoteReportCount
+                }
+                return updated
+            }
 
             for post in feed {
+                let revision = postLikeRevision[post.id]
                 let likedBy = try await F8CommunityService.loadLikes(post.id)
 
-                guard !Task.isCancelled, userID == uid else { return }
+                guard !Task.isCancelled, userID == uid else { return false }
 
-                if let index = posts.firstIndex(where: { $0.id == post.id }) {
+                if !postLikesBusy.contains(post.id),
+                   revision == postLikeRevision[post.id],
+                   let index = posts.firstIndex(where: { $0.id == post.id }) {
                     posts[index].likedBy = likedBy
+                    postLikesLoaded.insert(post.id)
                 }
 
+                let commentRevision = commentRevisions[post.id]
                 let commentDocuments = try await F8CommunityService.loadCommentDocuments(post.id)
 
                 let postStatus = try await f8ReadReports(
@@ -312,7 +345,7 @@ final class F8CommunityViewModel {
                     uid: uid
                 )
 
-                guard !Task.isCancelled, userID == uid else { return }
+                guard !Task.isCancelled, userID == uid else { return false }
 
                 if let index = posts.firstIndex(where: { $0.id == post.id }) {
                     posts[index].remoteReportCount = postStatus.0
@@ -339,18 +372,22 @@ final class F8CommunityViewModel {
                     savedComments.append(comment)
                 }
 
-                guard !Task.isCancelled, userID == uid else { return }
+                guard !Task.isCancelled, userID == uid else { return false }
 
-                if let index = posts.firstIndex(where: { $0.id == post.id }) {
+                if commentRevision == commentRevisions[post.id],
+                   selectedCommentPost?.id != post.id,
+                   let index = posts.firstIndex(where: { $0.id == post.id }) {
                     posts[index].commentEntries = savedComments.sorted {
                         $0.createdAt < $1.createdAt
                     }
                 }
             }
+            return !Task.isCancelled && userID == uid
         } catch {
             if !Task.isCancelled {
                 databaseError = error.localizedDescription
             }
+            return false
         }
     }
 
@@ -387,48 +424,47 @@ final class F8CommunityViewModel {
     // MARK: - Like Post
 
     func toggleLike(_ id: UUID) {
-
-        guard let uid = userID,
-              let index = posts.firstIndex(
-                  where: { $0.id == id }
-              ),
-              posts[index].reportCount < f8ReportLimit else {
+        guard let uid = userID else {
+            showPostLikeError("Please sign in first.", postID: id)
             return
         }
-
-        let post = posts[index]
-
-        if post.authorID == nil {
-            if posts[index].likedBy.contains(uid) {
-                posts[index].likedBy.remove(uid)
-            } else {
-                posts[index].likedBy.insert(uid)
-            }
+        guard let post = posts.first(where: { $0.id == id }),
+              post.reportCount < f8ReportLimit else {
+            showPostLikeError("This post is unavailable. Please try again.", postID: id)
             return
         }
-
-        guard !databaseBusy else { return }
-        databaseBusy = true
-
-        let wasLiked = post.likedBy.contains(uid)
+        guard !postLikesBusy.contains(id) else { return }
+        postLikesBusy.insert(id)
+        postLikeRevision[id] = UUID()
+        let known = postLikesLoaded.contains(id)
 
         Task { @MainActor in
-            defer { databaseBusy = false }
-
+            defer { postLikesBusy.remove(id) }
             do {
-                let likedBy = try await F8CommunityService.setLike(
-                    id, uid: uid, liked: !wasLiked
-                )
-
-                guard userID == uid,
-                      let currentIndex = posts.firstIndex(
-                          where: { $0.id == id }
-                      ) else { return }
-
-                posts[currentIndex].likedBy = likedBy
+                var currentLikes = post.likedBy
+                if !known {
+                    currentLikes = try await F8CommunityService.loadLikes(id)
+                }
+                guard userID == uid else { return }
+                let likedBy = try await F8CommunityService.setLike(id, uid: uid, liked: !currentLikes.contains(uid))
+                guard userID == uid else { return }
+                if let index = posts.firstIndex(where: { $0.id == id }) {
+                    posts[index].likedBy = likedBy
+                    postLikesLoaded.insert(id)
+                }
             } catch {
-                databaseError = error.localizedDescription
+                guard userID == uid else { return }
+                postLikesLoaded.remove(id)
+                showPostLikeError(error.localizedDescription, postID: id)
             }
+        }
+    }
+
+    private func showPostLikeError(_ message: String, postID: UUID) {
+        if selectedCommentPost?.id == postID {
+            detailLikeError = message
+        } else {
+            databaseError = message
         }
     }
 

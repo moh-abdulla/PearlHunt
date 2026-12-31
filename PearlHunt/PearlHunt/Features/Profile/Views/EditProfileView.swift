@@ -12,6 +12,7 @@ struct EditProfileView: View {
     @State private var fullName = ""
     @State private var username = ""
     @State private var usernameTaken = false
+    @State private var availability = UsernameAvailability()
     @State private var bio = ""
     @State private var selectedHobbies: Set<String> = []
     @State private var selectedPhotoItem: PhotosPickerItem?
@@ -73,6 +74,7 @@ struct EditProfileView: View {
                             usernameTaken = false
                             let cleaned = UsernameService.filtered(newValue)
                             if cleaned != newValue { username = cleaned }
+                            availability.check(cleaned, current: user?.username, uid: user?.id)
                         }
                 }
             } header: {
@@ -80,6 +82,8 @@ struct EditProfileView: View {
             } footer: {
                 if let usernameError {
                     Text(usernameError).foregroundStyle(Color.phBrand)
+                } else if availability.state != .idle {
+                    UsernameAvailabilityLabel(state: availability.state, name: normalizedUsername)
                 } else {
                     Text("You can log in with your username or your email.")
                 }
@@ -119,7 +123,7 @@ struct EditProfileView: View {
             PHButton("Save changes", isLoading: isSaving) {
                 Task { await save() }
             }
-            .disabled(nameError != nil || usernameError != nil || isSaving)
+            .disabled(nameError != nil || usernameError != nil || availability.state == .taken || isSaving)
             .padding(.horizontal, PHSpacing.l)
             .padding(.vertical, PHSpacing.xs)
             .background(Color("AppBackground"))
@@ -178,6 +182,7 @@ struct EditProfileView: View {
                                                       replacing: oldUsername)
                 } catch UsernameError.taken {
                     usernameTaken = true
+                    availability.markTaken(normalizedUsername)
                     return
                 }
             }

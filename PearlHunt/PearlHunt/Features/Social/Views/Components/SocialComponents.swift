@@ -19,6 +19,7 @@ struct F8ContentOptions: View {
     let onReport: (F8ReportReason?) -> Void
     var canEdit: Bool = true
     var onBlock: (() -> Void)? = nil
+    var editTitle: String? = nil
 
     private enum Stage {
         case options
@@ -206,9 +207,9 @@ struct F8ContentOptions: View {
 
                 if canEdit {
                     F8ActionButton(
-                        title: content == "post"
+                        title: editTitle ?? (content == "post"
                         ? "Edit caption & visibility"
-                        : "Edit comment",
+                        : "Edit comment"),
                         primary: false,
                         action: onEdit
                     )

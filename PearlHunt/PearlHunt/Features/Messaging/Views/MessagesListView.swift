@@ -16,17 +16,45 @@ struct MessagesListView: View {
     @State private var chatToOpenAfterSheet: Conversation?
     @State private var openChat: Conversation?
 
+    // Round 2: search, archive, delete, pin limit
+    @State private var search = ""
+    @State private var showArchived = false
+    @State private var deleteCandidate: Conversation?
+    @State private var showPinLimit = false
+
     private var myId: String { session.currentUser?.id ?? "" }
 
-    /// 1-to-1 chats with someone you blocked are hidden. The block list updates live,
-    /// so the chat comes back as soon as you unblock them (Profile → Blocked users).
-    /// Group chats stay — the blocked person's messages are hidden inside them instead.
-    private var visibleConversations: [Conversation] {
+    /// Chats you can see: not blocked 1-to-1s, not deleted from your list.
+    /// (1-to-1 chats with someone you blocked come back as soon as you unblock them.)
+    private var availableConversations: [Conversation] {
         let blocked = BlockList.shared.blockedIds
-        guard !blocked.isEmpty else { return store.conversations }
         return store.conversations.filter { conversation in
+            if conversation.isHidden(for: myId) { return false }
             guard !conversation.isGroup, let other = conversation.otherMemberId(me: myId) else { return true }
             return !blocked.contains(other)
+        }
+    }
+
+    /// Main list: pinned first (newest pin on top), then the rest by latest message. Archived chats aren't here.
+    private var mainConversations: [Conversation] {
+        let chats = matchingSearch(availableConversations.filter { !$0.isArchived(for: myId) })
+        let pinned = chats.filter { $0.isPinned(for: myId) }
+            .sorted { ($0.pinnedAt?[myId] ?? .distantPast) > ($1.pinnedAt?[myId] ?? .distantPast) }
+        return pinned + chats.filter { !$0.isPinned(for: myId) }
+    }
+
+    private var archivedConversations: [Conversation] {
+        availableConversations.filter { $0.isArchived(for: myId) }
+    }
+
+    /// Search by chat name, member names and the last message.
+    private func matchingSearch(_ chats: [Conversation]) -> [Conversation] {
+        let query = search.trimmingCharacters(in: .whitespaces)
+        guard !query.isEmpty else { return chats }
+        return chats.filter { chat in
+            chat.title(me: myId).localizedCaseInsensitiveContains(query)
+                || chat.memberNames.values.contains { $0.localizedCaseInsensitiveContains(query) }
+                || (chat.lastMessageText ?? "").localizedCaseInsensitiveContains(query)
         }
     }
 
@@ -38,16 +66,32 @@ struct MessagesListView: View {
         }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color.phBackground.ignoresSafeArea())
-            .sheet(isPresented: $showNewMessage, onDismiss: {
-                // Open the chat only after the sheet has fully closed (avoids a navigation glitch).
-                if let chat = chatToOpenAfterSheet {
-                    chatToOpenAfterSheet = nil
-                    openChat = chat
-                }
-            }) {
+            .sheet(isPresented: $showNewMessage, onDismiss: openChatAfterSheet) {
                 NewMessageView { conversation in
                     chatToOpenAfterSheet = conversation
                 }
+            }
+            .sheet(isPresented: $showArchived, onDismiss: openChatAfterSheet) {
+                ArchivedChatsSheet(chats: archivedConversations, myId: myId) { chat in
+                    chatToOpenAfterSheet = chat
+                    showArchived = false
+                }
+            }
+            .alert("Delete this chat?", isPresented: Binding(
+                get: { deleteCandidate != nil }, set: { if !$0 { deleteCandidate = nil } }
+            )) {
+                Button("Delete chat", role: .destructive) {
+                    if let chat = deleteCandidate { ChatListActions.delete(chat, uid: myId) }
+                    deleteCandidate = nil
+                }
+                Button("Cancel", role: .cancel) { deleteCandidate = nil }
+            } message: {
+                Text("It's removed from your list only. Other people keep the chat, and it comes back if someone sends a new message.")
+            }
+            .alert("You can pin up to 3 chats", isPresented: $showPinLimit) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text("Unpin a chat to pin this one.")
             }
             .task(id: session.currentUser?.id) {
                 if let uid = session.currentUser?.id {
@@ -79,32 +123,12 @@ struct MessagesListView: View {
         }
     }
 
-    /// Long-press menu on a chat: Unmute, or Mute for 8 hours / 1 week / Always.
-    @ViewBuilder
-    private func muteMenu(for conversation: Conversation) -> some View {
-        if conversation.isMuted(for: myId) {
-            Button {
-                setMute(nil, for: conversation)
-            } label: {
-                Label("Unmute", systemImage: "bell")
-            }
-            if let description = conversation.muteDescription(for: myId) {
-                Text(description)   // e.g. "Muted until 9:30 PM"
-            }
-        } else {
-            Menu {
-                ForEach(ChatMuteDuration.allCases) { duration in
-                    Button(duration.rawValue) { setMute(duration, for: conversation) }
-                }
-            } label: {
-                Label("Mute", systemImage: "bell.slash")
-            }
+    /// Open a chat only after a sheet has fully closed (avoids a navigation glitch).
+    private func openChatAfterSheet() {
+        if let chat = chatToOpenAfterSheet {
+            chatToOpenAfterSheet = nil
+            openChat = chat
         }
-    }
-
-    private func setMute(_ duration: ChatMuteDuration?, for conversation: Conversation) {
-        let uid = myId
-        Task { try? await ChatService().setMute(duration, conversationId: conversation.id, uid: uid) }
     }
 
     /// Embedded mode only: "Chats" label and the new message button (there's no navigation bar).
@@ -131,25 +155,158 @@ struct MessagesListView: View {
     private var content: some View {
         if store.isLoading && session.currentUser != nil {
             ProgressView()
-        } else if visibleConversations.isEmpty {
+        } else if availableConversations.isEmpty {
             emptyState
         } else {
-            ScrollView {
-                LazyVStack(spacing: 0) {
-                    ForEach(visibleConversations) { conversation in
-                        Button {
-                            openChat = conversation
-                        } label: {
-                            ConversationRow(conversation: conversation, myId: myId)
-                        }
-                        .buttonStyle(.plain)
-                        // Touch and hold a chat to mute it (like WhatsApp).
-                        .contextMenu { muteMenu(for: conversation) }
+            List {
+                // Search chats
+                ChatSearchField(placeholder: "Search chats", text: $search)
+                    .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
 
-                        Divider().padding(.leading, 68)
+                // Archived (N)
+                if !archivedConversations.isEmpty && search.isEmpty {
+                    Button { showArchived = true } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "archivebox")
+                                .font(.system(size: 16, weight: .medium))
+                                .foregroundStyle(.secondary)
+                                .frame(width: 40)
+                            Text("Archived")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(Color.primary)
+                            Spacer()
+                            Text("\(archivedConversations.count)")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
+                    .accessibilityHint("Shows \(archivedConversations.count) archived chats")
                 }
-                .padding(.top, 8)
+
+                if mainConversations.isEmpty {
+                    Text(search.isEmpty ? "All your chats are archived." : "No chats match \"\(search)\".")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 24)
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                }
+
+                ForEach(mainConversations) { conversation in
+                    chatRow(conversation)
+                }
+            }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+        }
+    }
+
+    /// One chat in the list: tap to open, swipe for quick actions, touch and hold for a preview + menu.
+    private func chatRow(_ conversation: Conversation) -> some View {
+        Button {
+            openChat = conversation
+        } label: {
+            ConversationRow(conversation: conversation, myId: myId)
+        }
+        .buttonStyle(.plain)
+        .listRowInsets(EdgeInsets())
+        .listRowBackground(Color.clear)
+        .alignmentGuide(.listRowSeparatorLeading) { _ in 68 }
+        // Swipe right: Pin, Mark as unread
+        .swipeActions(edge: .leading, allowsFullSwipe: true) {
+            Button {
+                togglePin(conversation)
+            } label: {
+                Label(conversation.isPinned(for: myId) ? "Unpin" : "Pin",
+                      systemImage: conversation.isPinned(for: myId) ? "pin.slash.fill" : "pin.fill")
+            }
+            .tint(.orange)
+            Button {
+                ChatListActions.setUnread(!conversation.showsUnread(for: myId), conversation, uid: myId)
+            } label: {
+                Label(conversation.showsUnread(for: myId) ? "Read" : "Unread",
+                      systemImage: conversation.showsUnread(for: myId) ? "envelope.open.fill" : "envelope.badge.fill")
+            }
+            .tint(.blue)
+        }
+        // Swipe left: Archive, Delete
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            Button {
+                ChatListActions.setArchived(true, conversation, uid: myId)
+            } label: {
+                Label("Archive", systemImage: "archivebox.fill")
+            }
+            .tint(.gray)
+            Button(role: .destructive) {
+                deleteCandidate = conversation
+            } label: {
+                Label("Delete", systemImage: "trash.fill")
+            }
+        }
+        // Touch and hold: read the last messages without opening the chat (it stays unread).
+        .contextMenu {
+            Button("Open chat", systemImage: "bubble.left") { openChat = conversation }
+            Button(conversation.isPinned(for: myId) ? "Unpin" : "Pin",
+                   systemImage: conversation.isPinned(for: myId) ? "pin.slash" : "pin") {
+                togglePin(conversation)
+            }
+            muteMenu(for: conversation)
+            if conversation.showsUnread(for: myId) {
+                Button("Mark as read", systemImage: "envelope.open") {
+                    ChatListActions.setUnread(false, conversation, uid: myId)
+                }
+            } else {
+                Button("Mark as unread", systemImage: "envelope.badge") {
+                    ChatListActions.setUnread(true, conversation, uid: myId)
+                }
+            }
+            Button("Archive", systemImage: "archivebox") {
+                ChatListActions.setArchived(true, conversation, uid: myId)
+            }
+            Button("Delete chat", systemImage: "trash", role: .destructive) {
+                deleteCandidate = conversation
+            }
+        } preview: {
+            ChatPreviewCard(conversation: conversation, myId: myId)
+        }
+    }
+
+    private func togglePin(_ conversation: Conversation) {
+        let pinning = !conversation.isPinned(for: myId)
+        let pinnedCount = availableConversations.filter { $0.isPinned(for: myId) }.count
+        if pinning && pinnedCount >= 3 {
+            showPinLimit = true
+            return
+        }
+        ChatListActions.setPinned(pinning, conversation, uid: myId)
+    }
+
+    /// Mute for 8 hours / 1 day / 1 week / Always, or Unmute.
+    @ViewBuilder
+    private func muteMenu(for conversation: Conversation) -> some View {
+        if conversation.isMuted(for: myId) {
+            Button {
+                ChatListActions.setMute(nil, conversation, uid: myId)
+            } label: {
+                Label(conversation.muteDescription(for: myId).map { "Unmute (\($0))" } ?? "Unmute",
+                      systemImage: "bell")
+            }
+        } else {
+            Menu {
+                ForEach(ChatMuteDuration.allCases) { duration in
+                    Button(duration.rawValue) { ChatListActions.setMute(duration, conversation, uid: myId) }
+                }
+            } label: {
+                Label("Mute", systemImage: "bell.slash")
             }
         }
     }
@@ -174,6 +331,135 @@ struct MessagesListView: View {
     }
 }
 
+/// The chat-list actions (each only changes the list for the person doing it).
+enum ChatListActions {
+    static func setPinned(_ pinned: Bool, _ chat: Conversation, uid: String) {
+        Task { try? await ChatService().setPinned(pinned, conversationId: chat.id, uid: uid) }
+    }
+    static func setArchived(_ archived: Bool, _ chat: Conversation, uid: String) {
+        Task { try? await ChatService().setArchived(archived, conversationId: chat.id, uid: uid) }
+    }
+    /// "Mark as unread" adds a dot; "Mark as read" clears it and the unread count.
+    static func setUnread(_ unread: Bool, _ chat: Conversation, uid: String) {
+        Task {
+            if unread {
+                try? await ChatService().setMarkedUnread(true, conversationId: chat.id, uid: uid)
+            } else {
+                try? await ChatService().markRead(conversationId: chat.id, uid: uid)
+            }
+        }
+    }
+    static func setMute(_ duration: ChatMuteDuration?, _ chat: Conversation, uid: String) {
+        Task { try? await ChatService().setMute(duration, conversationId: chat.id, uid: uid) }
+    }
+    static func delete(_ chat: Conversation, uid: String) {
+        Task { try? await ChatService().hideChat(conversationId: chat.id, uid: uid) }
+    }
+}
+
+/// Long-press preview: the last few messages, without opening the chat (so it stays unread).
+struct ChatPreviewCard: View {
+    let conversation: Conversation
+    let myId: String
+    @State private var messages: [ChatMessage] = []
+    @State private var isLoading = true
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 10) {
+                ChatAvatar(name: conversation.title(me: myId), seed: conversation.avatarSeed(me: myId),
+                           isGroup: conversation.isGroup,
+                           photoURL: conversation.isGroup ? conversation.photoURL : nil, size: 32)
+                Text(conversation.title(me: myId))
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                Spacer()
+            }
+            .padding(12)
+            Divider()
+            VStack(spacing: 6) {
+                if isLoading {
+                    ProgressView().padding(.top, 30)
+                } else if messages.isEmpty {
+                    Text("No messages yet").font(.footnote).foregroundStyle(.secondary).padding(.top, 30)
+                }
+                ForEach(messages) { message in
+                    let isMine = message.senderId == myId
+                    Text(conversation.isGroup && !isMine
+                         ? "\(message.senderFirstName): \(message.previewText)" : message.previewText)
+                        .font(.footnote)
+                        .foregroundStyle(isMine ? Color.white : Color.primary)
+                        .lineLimit(3)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(isMine ? Color.phBrand : Color(UIColor.secondarySystemGroupedBackground),
+                                    in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .frame(maxWidth: .infinity, alignment: isMine ? .trailing : .leading)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(12)
+        }
+        .frame(width: 320, height: 420)
+        .background(Color.phBackground)
+        .task {
+            messages = (try? await ChatService().fetchRecentMessages(in: conversation.id)) ?? []
+            isLoading = false
+        }
+    }
+}
+
+/// "Archived" — swipe a chat to unarchive it. New messages don't bring chats back out (like WhatsApp).
+struct ArchivedChatsSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let chats: [Conversation]
+    let myId: String
+    let onOpen: (Conversation) -> Void
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if chats.isEmpty {
+                    ContentUnavailableView("No archived chats", systemImage: "archivebox",
+                                           description: Text("Swipe left on a chat and tap Archive to move it here."))
+                } else {
+                    List {
+                        ForEach(chats) { chat in
+                            Button { onOpen(chat) } label: {
+                                ConversationRow(conversation: chat, myId: myId)
+                            }
+                            .buttonStyle(.plain)
+                            .listRowInsets(EdgeInsets())
+                            .listRowBackground(Color.clear)
+                            .swipeActions(edge: .trailing) {
+                                Button {
+                                    ChatListActions.setArchived(false, chat, uid: myId)
+                                } label: {
+                                    Label("Unarchive", systemImage: "tray.and.arrow.up.fill")
+                                }
+                                .tint(.blue)
+                            }
+                            .contextMenu {
+                                Button("Unarchive", systemImage: "tray.and.arrow.up") {
+                                    ChatListActions.setArchived(false, chat, uid: myId)
+                                }
+                            }
+                        }
+                    }
+                    .listStyle(.plain)
+                    .scrollContentBackground(.hidden)
+                }
+            }
+            .background(Color.phBackground.ignoresSafeArea())
+            .navigationTitle("Archived")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            }
+        }
+    }
+}
+
 /// A chat opened full screen from the embedded list, with a back button that closes it.
 /// Group info and other chats still open inside it as normal.
 struct FullScreenChat: View {
@@ -195,9 +481,6 @@ struct FullScreenChat: View {
                     }
                 }
         }
-        // iPad: the whole chat, including Back and Info, stays in the centred column
-        // instead of putting those buttons in the far corners of the screen.
-        .phAdaptiveWidth()
         .tint(Color.phBrand)
     }
 }
@@ -214,6 +497,8 @@ struct ConversationRow: View {
     }
     private var unread: Int { isBlocked ? 0 : conversation.unreadCount(for: myId) }
     private var isMuted: Bool { conversation.isMuted(for: myId) }
+    private var markedUnread: Bool { !isBlocked && unread == 0 && conversation.isMarkedUnread(for: myId) }
+    private var isPinned: Bool { conversation.isPinned(for: myId) }
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -221,6 +506,7 @@ struct ConversationRow: View {
                 name: conversation.title(me: myId),
                 seed: conversation.avatarSeed(me: myId),
                 isGroup: conversation.isGroup,
+                photoURL: conversation.isGroup ? conversation.photoURL : nil,
                 size: 40
             )
 
@@ -249,10 +535,22 @@ struct ConversationRow: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                     Spacer(minLength: 8)
+                    if isPinned {
+                        Image(systemName: "pin.fill")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .rotationEffect(.degrees(45))
+                            .accessibilityLabel("Pinned")
+                    }
                     if isMuted {
                         Label("Muted", systemImage: "bell.slash")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
+                    } else if markedUnread {
+                        Circle()
+                            .fill(Color.phBrand)
+                            .frame(width: 12, height: 12)
+                            .accessibilityLabel("Marked as unread")
                     } else if unread > 0 {
                         Text(unread > 99 ? "99+" : "\(unread)")
                             .font(.caption2.weight(.bold))

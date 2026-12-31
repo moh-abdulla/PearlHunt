@@ -6,6 +6,7 @@ import FirebaseFirestore
 ///
 /// Firestore: `usernames/{username}` → { uid, email }
 /// One document per username, so two people can't take the same one.
+/// Usernames are lowercase, so "Hadi" and "hadi" count as the same username.
 /// The username is also saved on the profile (`users/{uid}.username`).
 nonisolated struct UsernameService {
     private var usernames: CollectionReference { Firestore.firestore().collection("usernames") }
@@ -56,7 +57,23 @@ nonisolated struct UsernameService {
         if let oldUsername, !oldUsername.isEmpty, oldUsername != username {
             batch.deleteDocument(usernames.document(oldUsername))
         }
-        try await batch.commit()
+        do {
+            try await batch.commit()
+        } catch let error as NSError where error.domain == FirestoreErrorDomain
+                    && error.code == FirestoreErrorCode.permissionDenied.rawValue {
+            // The rules only let you create a username nobody has. If two people pick the same one
+            // at the same moment, the second one is refused here.
+            throw UsernameError.taken
+        }
+    }
+
+    /// Frees this account's username (when the account is deleted), so someone else can use it.
+    func release(_ username: String?, uid: String) async {
+        guard let username, !username.isEmpty else { return }
+        let document = usernames.document(username)
+        guard let snapshot = try? await document.getDocument(),
+              (snapshot.data()?["uid"] as? String) == uid else { return }
+        try? await document.delete()
     }
 
     /// Removes the username from a profile (used if it couldn't be reserved at sign-up).

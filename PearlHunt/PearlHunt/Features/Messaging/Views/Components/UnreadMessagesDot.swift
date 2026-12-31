@@ -11,7 +11,8 @@ struct UnreadMessagesDot: View {
         guard let uid = session.currentUser?.id else { return 0 }
         let blocked = BlockList.shared.blockedIds
         return store.conversations.reduce(0) { total, chat in
-            if chat.isMuted(for: uid) { return total }
+            // Muted, archived and deleted chats don't count (like WhatsApp).
+            if chat.isMuted(for: uid) || chat.isArchived(for: uid) || chat.isHidden(for: uid) { return total }
             if !chat.isGroup, let other = chat.otherMemberId(me: uid), blocked.contains(other) { return total }
             return total + chat.unreadCount(for: uid)
         }

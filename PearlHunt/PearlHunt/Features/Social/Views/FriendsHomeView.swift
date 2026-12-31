@@ -18,6 +18,7 @@ private struct F8FriendsContent: View {
     @State private var model: F8FriendsViewModel
     /// The friend whose full profile is open (Hobby Log, badges, friends — PublicProfileView).
     @State private var viewingProfile: F8Friendship?
+    @State private var pageProfileTarget: ProfileTarget?
 
     init(session: SessionStore) {
         self.session = session
@@ -166,6 +167,11 @@ private struct F8FriendsContent: View {
             .task(id: BlockList.shared.blockedIds) {
                 await model.loadFriends()
             }
+            .fullScreenCover(item: $pageProfileTarget, onDismiss: {
+                Task { await model.loadFriends() }
+            }) { target in
+                PublicProfileView(userId: target.id, fallbackName: target.name)
+            }
         }
     }
 
@@ -217,6 +223,21 @@ private struct F8FriendsContent: View {
         }
     }
 
+    private func profileLabel(_ name: String, uid: String, available: Bool = true) -> some View {
+        Button {
+            if available && !uid.isEmpty && !BlockList.shared.isBlocked(uid) {
+                pageProfileTarget = ProfileTarget(id: uid, name: name)
+            }
+        } label: {
+            personLabel(name)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!available || uid.isEmpty || BlockList.shared.isBlocked(uid))
+        .accessibilityLabel("View profile of " + name)
+    }
+
     // MARK: - Find Friends
 
     private var findFriendsView: some View {
@@ -246,9 +267,10 @@ private struct F8FriendsContent: View {
 
                 HStack {
 
-                    personLabel(person.name)
+                    profileLabel(person.name, uid: person.id,
+                                 available: relationship?.status != "blocked")
 
-                    Spacer()
+                    Spacer(minLength: 0)
 
                     if BlockList.shared.isBlocked(person.id) {
                         Text("Unavailable")
@@ -345,7 +367,8 @@ private struct F8FriendsContent: View {
 
                 VStack(alignment: .leading, spacing: 12) {
 
-                    personLabel(request.otherName(for: model.uid))
+                    profileLabel(request.otherName(for: model.uid),
+                                 uid: request.otherID(for: model.uid))
 
                     Text(request.createdAt.formatted(
                         date: .abbreviated,

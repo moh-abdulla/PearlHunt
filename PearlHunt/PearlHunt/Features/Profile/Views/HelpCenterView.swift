@@ -11,12 +11,16 @@ struct HelpCenterView: View {
     ]
 
     private let topics: [(icon: String, title: String, topic: HelpArticle.Topic)] = [
+        ("safari", "Discover", .discover),
         ("ticket", "Bookings & refunds", .bookings),
         ("person", "Account & login", .account),
+        ("bubble.left.and.bubble.right", "Messages & groups", .messages),
+        ("person.2", "Friends & feed", .community),
+        ("rosette", "Hobby Log & badges", .hobbyLog),
+        ("star.bubble", "Reviews", .reviews),
         ("storefront", "For providers", .providers),
-        ("person.3", "Community events", .events),
-        ("shield", "Safety & reporting", .safety),
-        ("rosette", "Badges & rewards", .badges)
+        ("person.3", "Community hosts", .hosts),
+        ("shield", "Safety & privacy", .safety)
     ]
 
     private var results: [HelpArticle] {

@@ -28,7 +28,8 @@ final class F8HighlightViewModel {
 
         && caption.count <= f8HighlightLimit
 
-        && !photos.isEmpty
+        && (1...3).contains(photos.count)
+        && selections.isEmpty
 
         && !loading
         && !publishing
@@ -75,36 +76,44 @@ final class F8HighlightViewModel {
     }
 
     func loadPhotos(_ items: [PhotosPickerItem]) {
+
+        guard !items.isEmpty,
+              !loading,
+              !publishing,
+              photos.count < 3 else { return }
+
         loading = true
         photoError = false
 
         Task { @MainActor in
 
-            var loaded: [Data] = []
+            defer {
+                selections = []
+                loading = false
+            }
 
-            for item in items {
+            for item in items where photos.count < 3 {
 
-                if let raw = try? await item.loadTransferable(
-                    type: Data.self
-                ),
-                let image = UIImage(data: raw),
-                let data = image.jpegData(
-                    compressionQuality: 0.65
-                ) {
+                do {
+                    guard let raw = try await item.loadTransferable(
+                        type: Data.self
+                    ),
+                    let image = UIImage(data: raw),
+                    let bytes = image.jpegData(
+                        compressionQuality: 0.65
+                    ) else {
 
-                    loaded.append(data)
+                        photoError = true
+                        continue
+                    }
+
+                    photos.append(bytes)
+
+                } catch {
+                    photoError = true
                 }
             }
-
-            guard selections == items else {
-                return
-            }
-
-            photos = loaded
-
-            photoError = loaded.count != items.count
-
-            loading = false
         }
     }
+
 }

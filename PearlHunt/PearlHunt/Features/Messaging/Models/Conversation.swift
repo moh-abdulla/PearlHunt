@@ -39,12 +39,36 @@ nonisolated struct Conversation: Identifiable, Codable, Hashable, Sendable {
     var activity: ChatActivity? = nil        // provider chats
     var event: ChatEventInfo? = nil          // event chats
     var announcement: ChatAnnouncement? = nil // event chats: the host's pinned message
+    /// Any chat: a message pinned at the top (anyone in the chat can pin; event chats use `announcement`).
+    var pinnedMessage: ChatAnnouncement? = nil
+    /// uid → when they last opened the chat (for "Seen" / "Seen by 3" and message info).
+    var readAt: [String: Date]? = nil
+
+    // Chat list settings — each person's own (others never see them)
+    /// uid → when they pinned the chat (pinned chats stay at the top, newest pin first).
+    var pinnedAt: [String: Date]? = nil
+    /// People who archived the chat (it moves into "Archived").
+    var archivedBy: [String]? = nil
+    /// People who tapped "Mark as unread" (shows a dot until they open it).
+    var markedUnreadBy: [String]? = nil
+    /// uid → when they deleted the chat from their list (it comes back with the next new message).
+    var hiddenAt: [String: Date]? = nil
+
+    // Groups
+    /// Admins besides the creator (the creator — or an event's host — is always an admin).
+    var adminIds: [String]? = nil
+    /// Group photo (Cloudinary).
+    var photoURL: String? = nil
+    /// Who can do what (admins can change these). Missing = everyone can.
+    var settings: GroupSettings? = nil
 
     enum CodingKeys: String, CodingKey {
         case kind, name, memberIds, memberNames, createdBy, createdAt
         case lastMessageText, lastMessageSenderId, lastMessageAt
         case unread, mutedBy, mutedUntil
-        case activity, event, announcement
+        case activity, event, announcement, pinnedMessage, readAt
+        case pinnedAt, archivedBy, markedUnreadBy, hiddenAt
+        case adminIds, photoURL, settings
     }
 }
 
@@ -104,6 +128,50 @@ nonisolated extension Conversation {
     }
 
     func unreadCount(for uid: String) -> Int { unread[uid] ?? 0 }
+
+    // MARK: Group admins & permissions
+
+    func isAdmin(_ uid: String) -> Bool {
+        createdBy == uid || (adminIds?.contains(uid) ?? false)
+    }
+
+    /// Can this person do this in the group? Admins always can; others depend on the group settings.
+    func can(_ uid: String, _ permission: GroupPermission) -> Bool {
+        guard isGroup else { return true }
+        if isAdmin(uid) { return true }
+        // Event chats: only the host edits info or adds people (attendees join through the event).
+        if isEvent, permission == .editInfo || permission == .addMembers { return false }
+        let settings = settings ?? GroupSettings()
+        switch permission {
+        case .sendMessages: return !settings.onlyAdminsSend
+        case .editInfo: return !settings.onlyAdminsEditInfo
+        case .addMembers: return !settings.onlyAdminsAdd
+        case .createPolls: return !settings.onlyAdminsPolls
+        case .mentionEveryone: return !settings.onlyAdminsMentionEveryone
+        }
+    }
+
+    func isPinned(for uid: String) -> Bool { pinnedAt?[uid] != nil }
+    func isArchived(for uid: String) -> Bool { archivedBy?.contains(uid) ?? false }
+    func isMarkedUnread(for uid: String) -> Bool { markedUnreadBy?.contains(uid) ?? false }
+
+    /// Deleted from my list, and nothing new has arrived since.
+    func isHidden(for uid: String) -> Bool {
+        guard let hidden = hiddenAt?[uid] else { return false }
+        return hidden >= lastMessageAt
+    }
+
+    /// Unread count or the "marked as unread" dot.
+    func showsUnread(for uid: String) -> Bool {
+        unreadCount(for: uid) > 0 || isMarkedUnread(for: uid)
+    }
+
+    /// The other members who have opened the chat since this message was sent.
+    func readers(of message: ChatMessage, me: String) -> [String] {
+        memberIds.filter { uid in
+            uid != me && uid != message.senderId && (readAt?[uid].map { $0 >= message.sentAt } ?? false)
+        }
+    }
 
     /// Muted "Always", or a timed mute that hasn't ended yet.
     func isMuted(for uid: String) -> Bool {
@@ -165,4 +233,17 @@ nonisolated enum ChatMuteDuration: String, CaseIterable, Identifiable, Sendable 
         case .always: return nil
         }
     }
+}
+
+/// Group settings: each switch limits something to admins only.
+nonisolated struct GroupSettings: Codable, Hashable, Sendable {
+    var onlyAdminsSend = false
+    var onlyAdminsEditInfo = false
+    var onlyAdminsAdd = false
+    var onlyAdminsPolls = false
+    var onlyAdminsMentionEveryone = true     // @everyone is admins-only unless changed
+}
+
+nonisolated enum GroupPermission: Sendable {
+    case sendMessages, editInfo, addMembers, createPolls, mentionEveryone
 }

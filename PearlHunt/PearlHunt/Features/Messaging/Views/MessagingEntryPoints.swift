@@ -140,3 +140,87 @@ struct MessagePersonButton: View {
         }
     }
 }
+
+
+/// "Share to chat" — the full-width button on the activity detail screen (F1).
+/// Opens "Send to…" so the activity card can be sent into any of your chats.
+///
+///     ShareToChatButton(activity: ChatActivity(listing: listing))
+struct ShareToChatButton: View {
+    let activity: ChatActivity
+    @State private var showSheet = false
+
+    var body: some View {
+        Button {
+            showSheet = true
+        } label: {
+            Text("Share to chat")
+                .font(.phButton)
+                .frame(maxWidth: .infinity, minHeight: 52)
+        }
+        .buttonStyle(PHButtonStyle(kind: .secondary))
+        .accessibilityHint("Send this activity to one of your chats")
+        .sheet(isPresented: $showSheet) {
+            ShareActivitySheet(activity: activity)
+        }
+    }
+}
+
+/// "Message" — the full-width button on a provider's profile (F1). Opens a 1-to-1 chat with
+/// the provider. Must be inside a NavigationStack; it pushes the chat.
+///
+///     MessageProviderProfileButton(providerId: id, providerName: name)
+struct MessageProviderProfileButton: View {
+    @Environment(SessionStore.self) private var session
+    let providerId: String
+    let providerName: String
+
+    @State private var chat: Conversation?
+    @State private var isOpening = false
+    @State private var errorMessage: String?
+
+    private var isMe: Bool { session.currentUser?.id == providerId }
+
+    var body: some View {
+        Button(action: open) {
+            Group {
+                if isOpening {
+                    ProgressView()
+                } else {
+                    Text("Message")
+                }
+            }
+            .font(.phButton)
+            .frame(maxWidth: .infinity, minHeight: 52)
+        }
+        .buttonStyle(PHButtonStyle(kind: .dark))
+        .disabled(isOpening || isMe)
+        .accessibilityLabel("Message \(providerName)")
+        .navigationDestination(item: $chat) { conversation in
+            ChatView(conversation: conversation)
+        }
+        .alert("Couldn't open chat", isPresented: Binding(
+            get: { errorMessage != nil },
+            set: { if !$0 { errorMessage = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(errorMessage ?? "")
+        }
+    }
+
+    private func open() {
+        guard let user = session.currentUser, let uid = user.id else { return }
+        isOpening = true
+        Task {
+            do {
+                chat = try await ChatService().openDirectChat(
+                    myId: uid, myName: user.fullName,
+                    with: ChatContact(id: providerId, name: providerName, photoURL: nil))
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+            isOpening = false
+        }
+    }
+}

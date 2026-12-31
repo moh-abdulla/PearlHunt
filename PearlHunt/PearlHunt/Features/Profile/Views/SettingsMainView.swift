@@ -9,6 +9,25 @@ struct SettingsMainView: View {
 
     private var user: AppUser? { session.currentUser }
 
+    /// Provider → Business, Host → Community, Admin → Admin. Explorers have none.
+    private var roleSection: (header: String, row: AnyView)? {
+        switch user?.role {
+        case .provider:
+            return ("BUSINESS", AnyView(SettingsRow(icon: "storefront", title: "Business & verification",
+                                                    trailingText: user?.providerStatus == .approved ? "Verified" : "Pending",
+                                                    destination: ProviderBusinessSettingsView())))
+        case .host:
+            return ("COMMUNITY", AnyView(SettingsRow(icon: "person.3", title: "Community & event defaults",
+                                                     trailingText: user?.communityName,
+                                                     destination: HostCommunitySettingsView())))
+        case .admin:
+            return ("ADMIN", AnyView(SettingsRow(icon: "shield.lefthalf.filled", title: "Admin tools",
+                                                 destination: AdminSettingsView())))
+        default:
+            return nil
+        }
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
@@ -30,12 +49,29 @@ struct SettingsMainView: View {
                 }
                 .padding(.horizontal).padding(.top, 10)
 
+                // 1b. Settings only this kind of account has
+                if let section = roleSection {
+                    Text(section.header).font(.caption).bold().foregroundColor(.secondary).padding(.horizontal)
+                    VStack(spacing: 0) {
+                        section.row
+                    }
+                    .background(Color(UIColor.secondarySystemGroupedBackground)).cornerRadius(14).padding(.horizontal)
+                }
+
                 // 2. Preferences
                 Text("PREFERENCES").font(.caption).bold().foregroundColor(.secondary).padding(.horizontal)
                 VStack(spacing: 0) {
                     SettingsRow(icon: "sun.max", title: "Appearance", trailingText: themeManager.appTheme, destination: AppearanceView())
-                    Divider().padding(.leading, 60)
-                    SettingsRow(icon: "lock", title: "Privacy & visibility", destination: PrivacyView())
+                    // Privacy is about the Hobby Log and friends, which admins don't have.
+                    if user?.role != .admin {
+                        Divider().padding(.leading, 60)
+                        SettingsRow(icon: "lock", title: "Privacy & visibility", destination: PrivacyView())
+                    }
+                    // F5: posts you liked in the Feed (F8).
+                    if user?.role != .admin {
+                        Divider().padding(.leading, 60)
+                        SettingsRow(icon: "heart", title: "Liked posts", destination: LikedPostsView())
+                    }
                     Divider().padding(.leading, 60)
                     SettingsRow(icon: "bell", title: "Notifications", destination: NotificationsView())
                     Divider().padding(.leading, 60)
@@ -47,7 +83,7 @@ struct SettingsMainView: View {
                 Text("ACCOUNT").font(.caption).bold().foregroundColor(.secondary).padding(.horizontal)
                 VStack(spacing: 0) {
                     SettingsRow(icon: "person.crop.circle", title: "Account management", destination: AccountManagementView())
-                    if user?.role != .explorer {
+                    if user?.role == .provider || user?.role == .host {
                         Divider().padding(.leading, 60)
                         SettingsRow(icon: "nosign", title: "Blocked users",
                                     trailingText: BlockList.shared.blockedIds.isEmpty ? nil : "\(BlockList.shared.blockedIds.count)",

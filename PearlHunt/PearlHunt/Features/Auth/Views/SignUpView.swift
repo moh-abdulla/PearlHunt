@@ -8,12 +8,14 @@ struct SignUpView: View {
     @State private var triedToContinue = false
     @State private var isCheckingUsername = false
     @State private var legalSheet: LegalSheet?
+    @State private var availability = UsernameAvailability()
 
     private var nameError: String? {
         triedToContinue && draft.trimmedName.isEmpty ? "Please enter your full name." : nil
     }
     private var usernameError: String? {
         if let taken = draft.usernameTakenError { return taken }
+        // (the live "already taken" message shows below the field instead)
         guard triedToContinue || !draft.username.isEmpty else { return nil }
         let name = draft.normalizedUsername
         if name.isEmpty { return triedToContinue ? "Please choose a username." : nil }
@@ -34,6 +36,7 @@ struct SignUpView: View {
     private var isValid: Bool {
         !draft.trimmedName.isEmpty && draft.emailTakenError == nil
             && UsernameService.isValid(draft.normalizedUsername) && draft.usernameTakenError == nil
+            && availability.state != .taken
             && draft.trimmedEmail.contains("@") && draft.trimmedEmail.contains(".")
             && PasswordStrength.of(draft.password) != .weak && draft.acceptedTerms
     }
@@ -55,11 +58,16 @@ struct SignUpView: View {
                             draft.usernameTakenError = nil
                             let cleaned = UsernameService.filtered(newValue)
                             if cleaned != newValue { draft.username = cleaned }
+                            availability.check(cleaned)
                         }
                     if usernameError == nil {
-                        Text("You can log in with your username or your email.")
-                            .font(.phCaption)
-                            .foregroundStyle(Color.phInk2)
+                        if availability.state == .idle {
+                            Text("You can log in with your username or your email.")
+                                .font(.phCaption)
+                                .foregroundStyle(Color.phInk2)
+                        } else {
+                            UsernameAvailabilityLabel(state: availability.state, name: draft.normalizedUsername)
+                        }
                     }
                 }
 
@@ -120,6 +128,7 @@ struct SignUpView: View {
             .padding(.top, PHSpacing.xs)
             .background(Color.phBackground)
         }
+        .onAppear { if draft.usernameTakenError == nil { availability.check(draft.username) } }
         .navigationTitle("Create account")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(item: $legalSheet) { sheet in
@@ -137,6 +146,7 @@ struct SignUpView: View {
             path.append(.accountType)
         } else {
             draft.usernameTakenError = "That username is already taken. Try another one."
+            availability.markTaken(draft.normalizedUsername)
         }
     }
 }

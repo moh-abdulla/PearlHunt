@@ -30,6 +30,12 @@ struct AuthService {
     /// (role, bio, hobbies, photo, provider details), then sends the verification email.
     func signUp(profile: AppUser, password: String) async throws {
         // The "verify your email" screen is only shown right after signing up (see AppRouter).
+        // Check the username again right before creating the account (someone may have taken it
+        // while they were filling in the other steps). Nothing is created if it's gone.
+        if let username = profile.username, !username.isEmpty {
+            let available = try await UsernameService().isAvailable(username)
+            if !available { throw UsernameError.taken }
+        }
         SignUpVerification.isPending = true
         let result = try await Auth.auth().createUser(withEmail: profile.email, password: password)
         var user = profile

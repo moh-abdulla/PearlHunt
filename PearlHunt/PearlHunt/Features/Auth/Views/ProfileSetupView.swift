@@ -192,6 +192,10 @@ struct ProfileSetupView: View {
 
             // 3. Load it. AppRouter then shows "Verify your email" (and, for providers, the review screen).
             await session.refreshUser()
+        } catch UsernameError.taken {
+            // Someone took the username during sign-up: go back to that step to pick another.
+            draft.usernameTakenError = "That username was just taken. Try another one."
+            path = [.signUp]
         } catch {
             let code = AuthErrorCode(rawValue: (error as NSError).code)
             if code == .emailAlreadyInUse {

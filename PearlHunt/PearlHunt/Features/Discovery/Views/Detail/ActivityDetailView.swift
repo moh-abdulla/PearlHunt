@@ -109,12 +109,8 @@ struct ActivityDetailView: View {
 
                     ProviderSummaryCard(listing: listing)
 
-                    NavigationLink(value: DiscoveryRoute.messages) {
-                        Text("Share to chat")
-                            .font(.phButton)
-                            .frame(maxWidth: .infinity, minHeight: 52)
-                    }
-                    .buttonStyle(PHButtonStyle(kind: .secondary))
+                    // F6 (Hadi): opens "Send to…" to share this activity into a chat.
+                    ShareToChatButton(activity: ChatActivity(listing: listing))
                 }
                 .padding(.horizontal, PHSpacing.l)
                 .padding(.bottom, PHSpacing.xl)

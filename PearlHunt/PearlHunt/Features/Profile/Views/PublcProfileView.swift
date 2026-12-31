@@ -54,6 +54,8 @@ struct PublicProfileContent: View {
     @State private var earnedBadgeIds: Set<String> = []
     @State private var friends: [Friend] = []
     @State private var friendsArePrivate = false
+    /// They turned on "Hide my friends list" (Settings → Privacy & visibility).
+    @State private var friendsHidden = false
     @State private var isFriend = false
     /// Your friendship with them (F8), so "Remove friend" can delete it.
     @State private var friendship: F8Friendship?
@@ -190,8 +192,9 @@ struct PublicProfileContent: View {
 
     private var statsLine: String {
         func count(_ n: Int, _ word: String) -> String { "\(n) \(word)\(n == 1 ? "" : "s")" }
-        return [count(stats.entryCount, "experience"), count(earnedBadgeIds.count, "badge"),
-                count(friends.count, "friend")].joined(separator: " • ")
+        var parts = [count(stats.entryCount, "experience"), count(earnedBadgeIds.count, "badge")]
+        if !friendsHidden { parts.append(count(friends.count, "friend")) }
+        return parts.joined(separator: " • ")
     }
 
     // MARK: - Hobby Log tab (same layout as F4's Hobby Log)
@@ -278,8 +281,13 @@ struct PublicProfileContent: View {
     @ViewBuilder
     private var friendsTab: some View {
         VStack(alignment: .leading, spacing: PHSpacing.xs) {
-            Text("Friends · \(friends.count)").phOverline()
-            if friendsArePrivate {
+            Text(friendsHidden ? "Friends" : "Friends · \(friends.count)").phOverline()
+            if friendsHidden {
+                Label("\(firstName) keeps their friends list private.", systemImage: "lock")
+                    .font(.phSubhead)
+                    .foregroundStyle(Color.phInk2)
+                    .padding(.vertical, PHSpacing.s)
+            } else if friendsArePrivate {
                 Text("\(firstName)'s friends list isn't available.")
                     .font(.phSubhead)
                     .foregroundStyle(Color.phInk2)
@@ -327,15 +335,23 @@ struct PublicProfileContent: View {
             isFriend = friendship != nil
         }
 
-        // Their friends (F8).
-        do {
-            let theirs = try await f8LoadFriendships(userId)
-            friends = theirs.filter { $0.status == "accepted" }
-                .map { Friend(id: $0.otherID(for: userId), name: $0.otherName(for: userId)) }
-                .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-            friendsArePrivate = false
-        } catch {
-            friendsArePrivate = true    // the security rules don't allow reading someone else's friends
+        // Their friends (F8) — unless they hid their friends list (you always see your own).
+        if !isMe {
+            let privacy = await UserService().preferences(uid: userId, group: "privacy")
+            friendsHidden = privacy["hideFriends"] as? Bool ?? false
+        }
+        if friendsHidden {
+            friends = []
+        } else {
+            do {
+                let theirs = try await f8LoadFriendships(userId)
+                friends = theirs.filter { $0.status == "accepted" }
+                    .map { Friend(id: $0.otherID(for: userId), name: $0.otherName(for: userId)) }
+                    .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+                friendsArePrivate = false
+            } catch {
+                friendsArePrivate = true    // the security rules don't allow reading someone else's friends
+            }
         }
 
         entries = await visibleEntries()

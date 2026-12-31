@@ -70,10 +70,6 @@ struct LogInView: View {
                     .frame(minHeight: 44)
                 }
 
-                OrDivider()
-
-                AppleSignInButton { message in showError(message) }
-
             }
             .padding(PHSpacing.l)
             .disabled(isLoading)

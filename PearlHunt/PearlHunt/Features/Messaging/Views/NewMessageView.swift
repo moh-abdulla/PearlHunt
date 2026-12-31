@@ -15,11 +15,6 @@ struct NewMessageView: View {
     @State private var openingId: String?
     @State private var errorMessage: String?
 
-    /// DEBUG test rows: what tapping a person does.
-    private enum TestMode { case none, providerChat, eventChat }
-    @State private var testMode: TestMode = .none
-    @State private var showShareTest = false
-
     private let service = ChatService()
 
     private var filtered: [ChatContact] {
@@ -57,10 +52,6 @@ struct NewMessageView: View {
                     }
                     .buttonStyle(.plain)
                     .disabled(contacts.isEmpty)
-
-                    #if DEBUG
-                    testSection
-                    #endif
 
                     ChatSectionHeader(title: "People")
 
@@ -100,9 +91,6 @@ struct NewMessageView: View {
                 }
             }
             .task { await loadContacts() }
-            .sheet(isPresented: $showShareTest) {
-                ShareActivitySheet(activity: ChatSamples.shareActivity)
-            }
             .alert("Something went wrong", isPresented: Binding(
                 get: { errorMessage != nil },
                 set: { if !$0 { errorMessage = nil } }
@@ -130,21 +118,7 @@ struct NewMessageView: View {
         openingId = contact.id
         Task {
             do {
-                let conversation: Conversation
-                switch testMode {
-                case .none:
-                    conversation = try await service.openDirectChat(myId: uid, myName: user.fullName, with: contact)
-                case .providerChat:
-                    // Test: I'm the Explorer, the person I tapped plays the provider.
-                    conversation = try await service.openProviderChat(
-                        activity: ChatSamples.activity(providerId: contact.id, providerName: contact.name),
-                        explorerId: uid, explorerName: user.fullName)
-                case .eventChat:
-                    // Test: I'm the host, the person I tapped is going to the event.
-                    conversation = try await service.createEventChat(
-                        event: ChatSamples.event(hostId: uid), hostId: uid, hostName: user.fullName,
-                        attendees: [contact])
-                }
+                let conversation = try await service.openDirectChat(myId: uid, myName: user.fullName, with: contact)
                 onOpen(conversation)
                 dismiss()
             } catch {
@@ -184,59 +158,3 @@ struct ChatSearchField: View {
         )
     }
 }
-
-#if DEBUG
-/// Test-only rows (not in Release builds): try the provider chat, event chat and "Send to…"
-/// before the activity and event screens from F1/F2/F10 are merged in.
-extension NewMessageView {
-    @ViewBuilder
-    fileprivate var testSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            ChatSectionHeader(title: "Test (debug builds only)")
-            ChatCard {
-                testRow("Sample provider chat", icon: "storefront", selected: testMode == .providerChat) {
-                    testMode = testMode == .providerChat ? .none : .providerChat
-                }
-                Divider().padding(.leading, 48)
-                testRow("Sample event chat (you're the host)", icon: "calendar", selected: testMode == .eventChat) {
-                    testMode = testMode == .eventChat ? .none : .eventChat
-                }
-                Divider().padding(.leading, 48)
-                testRow("Share a sample activity (Send to…)", icon: "paperplane", selected: false) {
-                    showShareTest = true
-                }
-            }
-            if testMode != .none {
-                Text(testMode == .providerChat
-                     ? "Now tap a person below — they'll play the provider of \"Pottery for Beginners\"."
-                     : "Now tap a person below — they'll join your sample event chat.")
-                    .font(.caption)
-                    .foregroundStyle(Color.phBrand)
-                    .padding(.leading, 4)
-            }
-        }
-    }
-
-    private func testRow(_ title: String, icon: String, selected: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 12) {
-                Image(systemName: icon)
-                    .foregroundStyle(Color.phBrand)
-                    .frame(width: 22)
-                Text(title)
-                    .font(.subheadline)
-                    .foregroundStyle(Color.primary)
-                Spacer()
-                if selected {
-                    Image(systemName: "checkmark")
-                        .foregroundStyle(Color.phBrand)
-                }
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 11)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
-}
-#endif

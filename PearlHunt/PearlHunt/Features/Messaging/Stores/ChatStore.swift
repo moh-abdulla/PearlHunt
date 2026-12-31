@@ -21,6 +21,10 @@ final class ChatStore {
     /// Short confirmation shown at the bottom, e.g. after a report.
     var toastMessage: String?
     var errorMessage: String?
+    /// 1-to-1 chats: when the other person was last active (nil = unknown).
+    private(set) var otherLastActive: Date?
+    /// How many messages were unread when the chat opened (for the "Unread messages" line).
+    private(set) var unreadOnOpen = 0
 
     private let service = ChatService()
     private let blockService = BlockService()
@@ -28,6 +32,8 @@ final class ChatStore {
     @ObservationIgnored private var messagesListener: ListenerRegistration?
     @ObservationIgnored private var conversationListener: ListenerRegistration?
     @ObservationIgnored private var myId: String?
+    @ObservationIgnored private var presenceListener: ListenerRegistration?
+    @ObservationIgnored private var heartbeat: Task<Void, Never>?
 
     init(conversation: Conversation) {
         self.conversation = conversation
@@ -51,6 +57,7 @@ final class ChatStore {
 
     func start(myId: String) {
         guard messagesListener == nil else { return }
+        if self.myId == nil { unreadOnOpen = conversation.unreadCount(for: myId) }
         self.myId = myId
         BlockList.shared.start(uid: myId)
         let id = conversation.id
@@ -71,11 +78,24 @@ final class ChatStore {
             }
         }
 
-        markReadIfNeeded()
+        // Record that I've opened the chat (for "Seen" receipts), even with nothing unread.
+        Task { try? await service.markRead(conversationId: id, uid: myId) }
 
         if let other = conversation.isGroup ? nil : conversation.otherMemberId(me: myId) {
             Task {
                 blockedByOther = await blockService.hasBlocked(userId: other, target: myId)
+            }
+            // "online" / "last seen …" under their name.
+            presenceListener = service.listenToPresence(of: other) { [weak self] date in
+                Task { @MainActor [weak self] in self?.otherLastActive = date }
+            }
+        }
+
+        // While the chat is open I'm "online" (updated once a minute — light on Firebase usage).
+        heartbeat = Task { [service] in
+            while !Task.isCancelled {
+                await service.touchPresence(uid: myId)
+                try? await Task.sleep(for: .seconds(60))
             }
         }
     }
@@ -85,6 +105,103 @@ final class ChatStore {
         messagesListener = nil
         conversationListener?.remove()
         conversationListener = nil
+        presenceListener?.remove()
+        presenceListener = nil
+        heartbeat?.cancel()
+        heartbeat = nil
+    }
+
+    // MARK: - Read receipts, unread line, online
+
+    /// The first message I hadn't read when I opened the chat ("Unread messages" goes above it).
+    var firstUnreadMessageId: String? {
+        guard unreadOnOpen > 0, let myId else { return nil }
+        let fromOthers = messages.filter { $0.senderId != myId }
+        guard fromOthers.count >= unreadOnOpen else { return fromOthers.first?.id }
+        return fromOthers[fromOthers.count - unreadOnOpen].id
+    }
+
+    /// "Seen" (1-to-1) or "Seen by 3" (groups) for one of my messages, or nil if nobody has yet.
+    func seenLabel(for message: ChatMessage) -> String? {
+        guard let myId, !message.isPending else { return nil }
+        let readers = conversation.readers(of: message, me: myId)
+        guard !readers.isEmpty else { return nil }
+        if !conversation.isGroup { return "Seen" }
+        let others = conversation.memberIds.count - 1
+        return readers.count >= others ? "Seen by everyone" : "Seen by \(readers.count)"
+    }
+
+    /// "online" or "last seen today at 9:41" for 1-to-1 chats.
+    var presenceText: String? {
+        guard let date = otherLastActive else { return nil }
+        if Date.now.timeIntervalSince(date) < 120 { return "online" }
+        let calendar = Calendar.current
+        let time = date.formatted(date: .omitted, time: .shortened)
+        if calendar.isDateInToday(date) { return "last seen today at \(time)" }
+        if calendar.isDateInYesterday(date) { return "last seen yesterday at \(time)" }
+        return "last seen \(date.formatted(.dateTime.day().month(.abbreviated)))"
+    }
+
+    // MARK: - Reactions, stars, pins, forwarding
+
+    /// Tapping the same emoji again removes it.
+    func react(_ emoji: String, to message: ChatMessage) async {
+        guard let myId else { return }
+        let new: String? = message.reaction(of: myId) == emoji ? nil : emoji
+        do {
+            try await service.setReaction(new, messageId: message.id, conversationId: conversation.id, uid: myId)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func toggleStar(_ message: ChatMessage) async {
+        guard let myId else { return }
+        let starring = !message.isStarred(by: myId)
+        do {
+            try await service.setStarred(starring, messageId: message.id, conversationId: conversation.id, uid: myId)
+            showToast(starring ? "Message starred" : "Removed from starred")
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    /// Starred messages in this chat (mine to see only), newest first.
+    var starredMessages: [ChatMessage] {
+        guard let myId else { return [] }
+        return messages.filter { $0.isStarred(by: myId) && !$0.isDeleted }.reversed()
+    }
+
+    func pinMessage(_ message: ChatMessage) async {
+        do {
+            try await service.pinMessage(message, in: conversation.id)
+            showToast("Message pinned")
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func unpinMessage() async {
+        do {
+            try await service.unpinMessage(in: conversation.id)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    /// Sends the message to each chosen chat. Returns how many it went to.
+    func forward(_ message: ChatMessage, to chats: [Conversation], senderId: String, senderName: String) async -> Int {
+        var sent = 0
+        for chat in chats {
+            do {
+                try await service.forward(message, to: chat, senderId: senderId, senderName: senderName)
+                sent += 1
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
+        if sent > 0 { showToast(sent == 1 ? "Forwarded" : "Forwarded to \(sent) chats") }
+        return sent
     }
 
     private func markReadIfNeeded() {
@@ -104,17 +221,117 @@ final class ChatStore {
     }
 
     /// Returns false if sending failed (so the view can put the text back).
-    func send(text: String, senderId: String, senderName: String) async -> Bool {
+    /// `mentioned` = uids picked from the @ list; only the ones still in the text are kept.
+    func send(text: String, senderId: String, senderName: String, mentioned: Set<String> = []) async -> Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return true }
         let reply = takeReply()
+        let mentions = mentioned.filter { uid in
+            guard let name = conversation.memberNames[uid] else { return false }
+            return trimmed.contains("@\(Self.mentionName(name))")
+        }
+        let everyone = trimmed.localizedCaseInsensitiveContains("@everyone")
+            && conversation.can(senderId, .mentionEveryone)
         do {
-            try await service.sendText(trimmed, in: conversation, senderId: senderId,
-                                       senderName: senderName, replyTo: reply)
+            try await service.sendText(trimmed, in: conversation, senderId: senderId, senderName: senderName,
+                                       replyTo: reply, mentions: Array(mentions), mentionsEveryone: everyone)
+            await notifyMentions(Array(mentions), everyone: everyone, senderId: senderId,
+                                 senderName: senderName, text: trimmed)
             return true
         } catch {
             errorMessage = error.localizedDescription
             return false
+        }
+    }
+
+    /// How a member's name is written after @ (their first name, no spaces).
+    static func mentionName(_ fullName: String) -> String {
+        fullName.split(separator: " ").first.map(String.init) ?? fullName
+    }
+
+    /// Mentioned people get a notification in their inbox, even if they muted the chat.
+    private func notifyMentions(_ uids: [String], everyone: Bool, senderId: String, senderName: String, text: String) async {
+        guard conversation.isGroup else { return }
+        let targets = everyone ? conversation.memberIds : uids
+        let chatName = conversation.event?.title ?? conversation.name ?? "a group"
+        for uid in Set(targets) where uid != senderId {
+            try? await NotificationService().send(to: uid, kind: .message,
+                                                  title: "\(senderName) mentioned you in \(chatName)",
+                                                  body: String(text.prefix(120)))
+        }
+    }
+
+    // MARK: - Polls
+
+    func sendPoll(_ poll: ChatPoll, senderId: String, senderName: String) async {
+        do {
+            try await service.sendPoll(poll, in: conversation, senderId: senderId, senderName: senderName)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    /// Tap an option: single-choice polls switch your vote; multi-choice polls add/remove it.
+    func vote(_ option: Int, on message: ChatMessage) async {
+        guard let myId, let poll = message.poll else { return }
+        var mine = message.myVotes(myId)
+        if mine.contains(option) {
+            mine.removeAll { $0 == option }
+        } else if poll.allowsMultiple {
+            mine.append(option)
+        } else {
+            mine = [option]
+        }
+        do {
+            try await service.setVotes(mine.sorted(), messageId: message.id, conversationId: conversation.id, uid: myId)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    // MARK: - Group admins, photo, settings
+
+    func setAdmin(_ isAdmin: Bool, uid: String) async {
+        do {
+            try await service.setAdmin(isAdmin, uid: uid, conversationId: conversation.id)
+            let name = conversation.memberNames[uid].map(Self.mentionName) ?? "They"
+            showToast(isAdmin ? "\(name) is now an admin" : "\(name) is no longer an admin")
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    /// Compress → upload to Cloudinary → save as the group photo.
+    func setGroupPhoto(_ image: UIImage) async {
+        guard let data = ChatImageCompressor.jpegData(from: image) else {
+            errorMessage = "Couldn't read that photo."
+            return
+        }
+        do {
+            let url = try await uploader.upload(jpegData: data,
+                                                cloudName: CloudinaryConfig.cloudName,
+                                                uploadPreset: CloudinaryConfig.uploadPreset,
+                                                folder: "pearlhunt/groups")
+            try await service.setGroupPhoto(url, conversationId: conversation.id)
+            showToast("Group photo updated")
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func removeGroupPhoto() async {
+        do {
+            try await service.setGroupPhoto(nil, conversationId: conversation.id)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func saveSettings(_ settings: GroupSettings) async {
+        do {
+            try await service.setGroupSettings(settings, conversationId: conversation.id)
+        } catch {
+            errorMessage = error.localizedDescription
         }
     }
 
@@ -174,7 +391,7 @@ final class ChatStore {
         switch message.kind {
         case .text: UIPasteboard.general.string = message.text
         case .photo: UIPasteboard.general.string = message.photoURL
-        case .activity: UIPasteboard.general.string = message.previewText
+        case .activity, .poll: UIPasteboard.general.string = message.previewText
         }
         showToast("Copied")
     }

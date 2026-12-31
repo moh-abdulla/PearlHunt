@@ -118,7 +118,11 @@ service cloud.firestore {
       allow update: if signedIn() && uid == me()
         && unchanged('role')
         && (unchanged('providerStatus') || request.resource.data.providerStatus == 'pending')
-        && (unchanged('adminNote') || !('adminNote' in request.resource.data));
+        && (unchanged('adminNote') || !('adminNote' in request.resource.data))
+        && unchanged('accountStatus')
+        && unchanged('suspendedUntil')
+        && unchanged('suspensionReason')
+        && unchanged('warningCount');
 
       allow delete: if signedIn() && uid == me();
 
@@ -528,6 +532,8 @@ service cloud.firestore {
         allow create: if signedIn() && isMember() && request.resource.data.senderId == me();
         // "Delete for everyone" on your own message.
         allow update: if signedIn() && isMember() && resource.data.senderId == me() && unchanged('senderId');
+        // Other members react, star and vote in polls (only those fields).
+        allow update: if signedIn() && isMember() && changedOnly(['reactions', 'starredBy', 'votes']);
         allow delete: if isAdmin();
       }
     }
@@ -556,19 +562,24 @@ service cloud.firestore {
         && request.resource.data.verificationStatus == 'pending'
         && request.resource.data.attendeeIds.size() == 0;
 
-      // Join / leave: only the attendee list changes, only by adding or removing yourself,
-      // on a verified event that isn't full and isn't your own.
+      // Join / leave: only the attendee list (and names) change, only by adding or removing
+      // yourself, on a verified event that isn't full and isn't your own.
       allow update: if signedIn()
         && resource.data.verificationStatus == 'verified'
         && resource.data.organizerId != me()
-        && changedOnly(['attendeeIds'])
+        && changedOnly(['attendeeIds', 'attendeeNames'])
         && request.resource.data.attendeeIds.toSet().difference(resource.data.attendeeIds.toSet()).hasOnly([me()])
         && resource.data.attendeeIds.toSet().difference(request.resource.data.attendeeIds.toSet()).hasOnly([me()])
         && request.resource.data.attendeeIds.size() <= resource.data.capacity;
 
-      // The host edits their own event details, but can't verify it or change who's coming.
+      // The host edits their own event. Editing can send it back to the admin ("pending"),
+      // but the host can never verify it or change who's coming.
       allow update: if signedIn() && resource.data.organizerId == me()
-        && unchanged('organizerId') && unchanged('verificationStatus') && unchanged('attendeeIds');
+        && unchanged('organizerId') && unchanged('attendeeIds')
+        && (unchanged('verificationStatus') || request.resource.data.verificationStatus == 'pending');
+
+      // The host cancels their own event (admins can through the rule at the end).
+      allow delete: if signedIn() && resource.data.organizerId == me();
     }
 
     // auditLogs (F9/F10): admins only, through the rule at the end.
@@ -582,6 +593,11 @@ service cloud.firestore {
       allow create: if signedIn() && request.resource.data.uid == me();
       allow delete: if signedIn() && resource.data.uid == me();
       allow delete: if isAdmin();
+    }
+
+    // Admin Reports tab (F9): reported posts and comments in one collection-group read.
+    match /{path=**}/reports/{reportId} {
+      allow read: if isAdmin();
     }
 
     // Anything not listed above (e.g. the old F15 `waitlist` collection, auditLogs) is admins only.

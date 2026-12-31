@@ -26,6 +26,7 @@ struct F8ActivityImage: View {
         .frame(height: height)
         .frame(maxWidth: .infinity)
         .clipped()
+        .contentShape(Rectangle())
         .clipShape(RoundedRectangle(cornerRadius: 14))
     }
 }
@@ -36,15 +37,15 @@ struct F8EntryPicker: View {
     @State private var model = F8EntryPickerViewModel()
     @State private var selectedEntry: HobbyEntry?
 
-    let onPublish: (HobbyEntry, String, String) -> Void
+    let onPublish: @MainActor (HobbyEntry, String, String, [Data]) async throws -> Void
 
     var body: some View {
         Group {
             if let entry = selectedEntry {
                 F8SharePreview(entry: entry, onBack: {
                     selectedEntry = nil
-                }) { caption, visibility in
-                    onPublish(entry, caption, visibility)
+                }) { caption, visibility, photos in
+                    try await onPublish(entry, caption, visibility, photos)
                 }
             } else {
                 ScrollView {
@@ -90,6 +91,11 @@ struct F8SharePreview: View {
 
     @Environment(\.dismiss) private var dismiss
 
+    @State private var photoSelections: [PhotosPickerItem] = []
+    @State private var photos: [Data] = []
+    @State private var loadingPhotos = false
+    @State private var publishing = false
+    @State private var publishError: String?
     @State private var caption = ""
     @State private var visibility = "Public"
     @State private var showExternalShare = false
@@ -101,7 +107,7 @@ struct F8SharePreview: View {
 
     let entry: HobbyEntry
     let onBack: () -> Void
-    let onPublish: (String, String) -> Void
+    let onPublish: @MainActor (String, String, [Data]) async throws -> Void
 
     private var shareText: String {
 
@@ -130,6 +136,66 @@ struct F8SharePreview: View {
                 }
 
                 previewCard
+
+                Text("PHOTOS")
+                    .font(.phCaption)
+                    .foregroundStyle(Color.phInk2)
+
+                ScrollView(.horizontal) {
+                    HStack(spacing: 10) {
+                        ForEach(photos.indices, id: \.self) { i in
+                            if let photo = UIImage(data: photos[i]) {
+                                Image(uiImage: photo)
+                                    .resizable()
+                                    .scaledToFill()
+                                    .frame(width: 100, height: 100)
+                                    .clipped()
+                                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                                    .overlay(alignment: .topTrailing) {
+                                        Button {
+                                            photos.remove(at: i)
+                                        } label: {
+                                            Image(systemName: "xmark.circle.fill")
+                                                .foregroundStyle(Color.white, Color.phInk)
+                                                .padding(5)
+                                        }
+                                        .buttonStyle(.plain)
+                                        .accessibilityLabel("Remove photo")
+                                        .disabled(loadingPhotos || publishing)
+                                    }
+                            }
+                        }
+
+                        if photos.count < 3 {
+                            PhotosPicker(
+                                selection: $photoSelections,
+                                maxSelectionCount: 3 - photos.count,
+                                matching: .images
+                            ) {
+                                VStack(spacing: 6) {
+                                    Image(systemName: "plus")
+                                    Text("Add photos").font(.phCaption)
+                                }
+                                .foregroundStyle(Color.phInk2)
+                                .frame(width: 100, height: 100)
+                                .background(
+                                    Color.phSand,
+                                    in: RoundedRectangle(cornerRadius: 12)
+                                )
+                            }
+                            .disabled(loadingPhotos || publishing)
+                        }
+                    }
+                }
+                .scrollIndicators(.hidden)
+
+                Text("\(photos.count) / 3 photos")
+                    .font(.phCaption)
+                    .foregroundStyle(Color.phInk2)
+
+                if loadingPhotos {
+                    ProgressView()
+                }
 
                 Text("Add a caption")
                     .font(.system(size: 13))
@@ -206,18 +272,37 @@ struct F8SharePreview: View {
                 VStack(spacing: 10) {
 
                     F8ActionButton(
-                        title: "Post to community feed"
+                        title: publishing ? "Publishing..." : "Post to community feed"
                     ) {
 
-                        onPublish(
-                            caption.trimmingCharacters(
-                                in: .whitespacesAndNewlines
-                            ),
-                            visibility
-                        )
+                        guard !publishing,
+                              !loadingPhotos,
+                              photoSelections.isEmpty else { return }
 
-                        dismiss()
+                        publishing = true
+
+                        Task { @MainActor in
+                            defer { publishing = false }
+
+                            do {
+                                try await onPublish(
+                                    caption.trimmingCharacters(
+                                        in: .whitespacesAndNewlines
+                                    ),
+                                    visibility,
+                                    photos
+                                )
+
+                                dismiss()
+
+                            } catch {
+                                publishError = error.localizedDescription
+                            }
+                        }
                     }
+                    .disabled(
+                        publishing || loadingPhotos || !photoSelections.isEmpty
+                    )
 
                     F8ActionButton(
                         title: "Share to other apps",
@@ -236,6 +321,52 @@ struct F8SharePreview: View {
         }
         .scrollIndicators(.hidden)
         .scrollDismissesKeyboard(.interactively)
+        .disabled(publishing)
+        .interactiveDismissDisabled(publishing)
+        .onChange(of: photoSelections) { _, items in
+
+            guard !items.isEmpty,
+                  !loadingPhotos else { return }
+
+            loadingPhotos = true
+
+            Task { @MainActor in
+                defer {
+                    photoSelections = []
+                    loadingPhotos = false
+                }
+
+                for item in items where photos.count < 3 {
+                    do {
+                        guard let raw = try await item.loadTransferable(
+                            type: Data.self
+                        ),
+                        let image = UIImage(data: raw),
+                        let bytes = image.jpegData(
+                            compressionQuality: 0.65
+                        ) else {
+                            publishError = "Could not load a selected photo."
+                            continue
+                        }
+
+                        photos.append(bytes)
+
+                    } catch {
+                        publishError = error.localizedDescription
+                    }
+                }
+            }
+        }
+        .alert("Community Feed", isPresented: Binding(
+            get: { publishError != nil },
+            set: { if !$0 { publishError = nil } }
+        )) {
+            Button("OK", role: .cancel) {
+                publishError = nil
+            }
+        } message: {
+            Text(publishError ?? "")
+        }
         .phScreenBackground()
         .onAppear {
             visibility = entry.visibility == .everyone ? "Public" : "Friends only"

@@ -18,6 +18,25 @@ enum F8CommentThreadLogic {
         return formatter.string(from: date)
     }
 
+    static func postTimestamp(_ date: Date, now: Date, calendar: Calendar = .current) -> String {
+        let elapsed = max(0, now.timeIntervalSince(date))
+        let days = max(0, calendar.dateComponents([.day], from: calendar.startOfDay(for: date), to: calendar.startOfDay(for: now)).day ?? 0)
+        if days >= 28 {
+            let formatter = DateFormatter()
+            formatter.calendar = calendar
+            formatter.timeZone = calendar.timeZone
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            formatter.dateFormat = calendar.component(.year, from: date) == calendar.component(.year, from: now)
+                ? "MM-dd" : "yyyy-MM-dd"
+            return formatter.string(from: date)
+        }
+        if days >= 7 { return "\(days / 7)w" }
+        if days > 0 { return "\(days)d" }
+        if elapsed < 60 { return "Just now" }
+        if elapsed < 3600 { return "\(Int(elapsed / 60))m" }
+        return "\(Int(elapsed / 3600))h"
+    }
+
     static func canEdit(_ date: Date, now: Date) -> Bool {
         now.timeIntervalSince(date) < 300
     }

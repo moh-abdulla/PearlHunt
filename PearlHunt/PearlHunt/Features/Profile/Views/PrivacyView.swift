@@ -1,13 +1,15 @@
 import SwiftUI
 
 /// Prototype: Privacy_Hadi_202402220
-/// Default visibility for new Hobby Log entries and posts, saved to `users/{uid}.preferences.privacy`.
-/// F4 (Hobby Log) and F8 (posts) can read these as the starting choice when someone shares.
+/// Default visibility for new Hobby Log entries, and "Hide my friends list",
+/// saved to `users/{uid}.preferences.privacy`.
+/// F4 (Hobby Log) can read the default as the starting choice when someone logs an activity.
+/// The public profile (PublicProfileView) reads `hideFriends` before showing someone's friends.
 struct PrivacyView: View {
     @Environment(SessionStore.self) private var session
 
     @State private var hobbyVisibility = "Friends only"
-    @State private var postVisibility = "Public"
+    @State private var hideFriends = false
     @State private var isLoaded = false
     @State private var errorMessage: String?
 
@@ -16,15 +18,31 @@ struct PrivacyView: View {
 
     var body: some View {
         Form {
-            Section(header: Text("DEFAULT VISIBILITY")) {
+            Section {
                 picker("New Hobby Log entries", selection: $hobbyVisibility, key: "hobbyLogDefault")
-                picker("New posts", selection: $postVisibility, key: "postDefault")
+            } header: {
+                Text("DEFAULT VISIBILITY")
+            } footer: {
+                Text("You can still change visibility on each entry when you log it.")
             }
 
             Section {
-                Text("You can still change visibility on each entry or post when you share it.")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
+                Toggle(isOn: Binding(
+                    get: { hideFriends },
+                    set: { newValue in
+                        hideFriends = newValue
+                        save("hideFriends", newValue)
+                    }
+                )) {
+                    Label("Hide my friends list", systemImage: "person.2.slash")
+                }
+                .tint(Color.phBrand)
+            } header: {
+                Text("FRIENDS")
+            } footer: {
+                Text(hideFriends
+                     ? "Other people can't see who your friends are or how many you have. You still see your own list."
+                     : "People who open your profile can see your friends list.")
             }
 
            
@@ -62,11 +80,11 @@ struct PrivacyView: View {
         BlockList.shared.start(uid: uid)
         let saved = await userService.preferences(uid: uid, group: "privacy")
         hobbyVisibility = saved["hobbyLogDefault"] as? String ?? "Friends only"
-        postVisibility = saved["postDefault"] as? String ?? "Public"
+        hideFriends = saved["hideFriends"] as? Bool ?? false
         isLoaded = true
     }
 
-    private func save(_ key: String, _ value: String) {
+    private func save(_ key: String, _ value: Any) {
         guard let uid = session.currentUser?.id else { return }
         Task {
             do {

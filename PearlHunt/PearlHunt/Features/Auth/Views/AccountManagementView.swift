@@ -152,6 +152,8 @@ struct AccountManagementView: View {
         
         do {
             if let uid = session.currentUser?.id {
+                // Free the username first, so someone else can use it later.
+                await UsernameService().release(session.currentUser?.username, uid: uid)
                 try await UserService().deleteUserData(uid: uid)
             }
             try await Auth.auth().currentUser?.delete()

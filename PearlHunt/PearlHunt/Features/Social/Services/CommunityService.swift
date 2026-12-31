@@ -44,15 +44,42 @@ enum F8CommunityService {
     }
 
     static func updatePost(_ value: F8Post) async throws {
+        guard F8CommentThreadLogic.canEdit(value.createdAt, now: .now) else {
+            throw NSError(
+                domain: "F8Edit",
+                code: 2,
+                userInfo: [NSLocalizedDescriptionKey: "The five-minute editing period has ended."]
+            )
+        }
         var fields: [String: Any] = [
             "caption": value.caption,
             "tag": value.tag,
             "edited": true
         ]
-        if value.isHighlight {
-            fields["highlightPhotoURLs"] = value.highlightPhotoURLs ?? []
+        if let urls = value.highlightPhotoURLs {
+            fields["highlightPhotoURLs"] = urls
         }
         try await post(value.id).updateData(fields)
+    }
+
+    static func updatePostVisibility(_ value: F8Post) async throws {
+
+        guard !value.isHighlight,
+              ["Public", "Friends only"].contains(value.tag) else {
+
+            throw NSError(
+                domain: "F8Edit",
+                code: 3,
+                userInfo: [
+                    NSLocalizedDescriptionKey:
+                    "This visibility is unavailable."
+                ]
+            )
+        }
+
+        try await post(value.id).updateData([
+            "tag": value.tag
+        ])
     }
 
     static func deletePost(_ id: UUID) async throws {
@@ -74,11 +101,21 @@ enum F8CommunityService {
         } else {
             try await like.delete()
         }
+        // F5 (Hadi): also keep a list on the person's account for Settings → Liked posts,
+        // so that screen doesn't have to check every post. Never blocks the like itself.
+        try? await Firestore.firestore().collection(FirestoreCollections.users).document(uid).updateData([
+            "likedPostIds": liked ? FieldValue.arrayUnion([id.uuidString]) : FieldValue.arrayRemove([id.uuidString])
+        ])
         return try await loadLikes(id)
     }
 
     static func loadCommentDocuments(_ id: UUID) async throws -> [QueryDocumentSnapshot] {
         let snapshot = try await comments(id).getDocuments()
+        return snapshot.documents
+    }
+
+    static func loadCommentsFromServer(_ id: UUID) async throws -> [QueryDocumentSnapshot] {
+        let snapshot = try await comments(id).getDocuments(source: .server)
         return snapshot.documents
     }
 
@@ -130,4 +167,3 @@ enum F8CommunityService {
         return url.absoluteString
     }
 }
-

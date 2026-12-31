@@ -38,12 +38,8 @@ struct ProviderProfileView: View {
                         .font(.system(.body, design: .rounded, weight: .medium))
                         .foregroundStyle(Color.phInk)
 
-                    NavigationLink(value: DiscoveryRoute.messages) {
-                        Text("Message")
-                            .font(.phButton)
-                            .frame(maxWidth: .infinity, minHeight: 52)
-                    }
-                    .buttonStyle(PHButtonStyle(kind: .dark))
+                    // F6 (Hadi): opens a 1-to-1 chat with this provider.
+                    MessageProviderProfileButton(providerId: providerId, providerName: first.providerName)
 
                     Text("Activities")
                         .font(.phHeadline)

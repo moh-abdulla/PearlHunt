@@ -3,7 +3,9 @@ import PhotosUI
 
 /// Prototype: ChatConversation_Hadi_202402220 (+ MessageActions, ReportMessage, BlockedToast)
 /// One chat with live messages, photos, replies, and the long-press menu
-/// (Reply · Copy · Report message · Block sender).
+/// (React · Reply · Forward · Copy · Edit · Star · Pin · Info · Delete · Report · Block).
+/// Also: swipe right to reply, double-tap to ❤️, "Seen" receipts, "online / last seen",
+/// an "Unread messages" line, a pinned message at the top, and Starred messages.
 /// In a group, tap the name at the top (or the ⓘ button) to see the members.
 struct ChatView: View {
     @Environment(SessionStore.self) private var session
@@ -37,6 +39,18 @@ struct ChatView: View {
     @State private var profileTarget: ProfileTarget?
     @State private var deleteCandidate: ChatMessage?
 
+    // Forward, info, reactions, starred, jumping to a message
+    @State private var forwarding: ChatMessage?
+    @State private var infoMessage: ChatMessage?
+    @State private var reactionsMessage: ChatMessage?
+    @State private var showStarred = false
+    @State private var scrollTarget: String?
+    @State private var didScrollToUnread = false
+    // Round 3: polls & @mentions
+    @State private var showPollComposer = false
+    @State private var pollVotesMessage: ChatMessage?
+    @State private var mentionedIds: Set<String> = []
+
     init(conversation: Conversation) {
         _store = State(initialValue: ChatStore(conversation: conversation))
     }
@@ -59,6 +73,46 @@ struct ChatView: View {
     private var isShowingChild: Bool {
         showGroupInfo || showCamera || showLibrary || viewingPhoto != nil || reportingMessage != nil
             || viewingActivity != nil || openChat != nil || profileTarget != nil
+            || forwarding != nil || infoMessage != nil || reactionsMessage != nil || showStarred
+            || showPollComposer || pollVotesMessage != nil
+    }
+
+    // MARK: - @mentions
+
+    /// The word being typed after "@" (nil when not typing a mention).
+    private var mentionQuery: String? {
+        guard conversation.isGroup, let last = draft.split(separator: " ", omittingEmptySubsequences: false).last,
+              last.hasPrefix("@"), !last.contains("\n") else { return nil }
+        return String(last.dropFirst())
+    }
+
+    private var mentionPeople: [MentionSuggestions.Person] {
+        guard let query = mentionQuery else { return [] }
+        return conversation.memberIds
+            .filter { $0 != myId && !blockList.isBlocked($0) }
+            .compactMap { uid in conversation.memberNames[uid].map { MentionSuggestions.Person(id: uid, name: $0) } }
+            .filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }
+            .sorted { $0.name < $1.name }
+            .prefix(5)
+            .map { $0 }
+    }
+
+    private var showsEveryoneSuggestion: Bool {
+        guard let query = mentionQuery, conversation.can(myId, .mentionEveryone) else { return false }
+        return query.isEmpty || "everyone".hasPrefix(query.lowercased())
+    }
+
+    /// Replace the "@que" being typed with "@Name ".
+    private func pickMention(_ person: MentionSuggestions.Person?) {
+        var words = draft.split(separator: " ", omittingEmptySubsequences: false).map(String.init)
+        guard !words.isEmpty else { return }
+        if let person {
+            words[words.count - 1] = "@" + ChatStore.mentionName(person.name)
+            mentionedIds.insert(person.id)
+        } else {
+            words[words.count - 1] = "@everyone"
+        }
+        draft = words.joined(separator: " ") + " "
     }
 
     var body: some View {
@@ -67,8 +121,6 @@ struct ChatView: View {
             messagesList
             bottomBar
         }
-        // iPad: keep the conversation in a readable column instead of bubbles on opposite screen edges.
-        .phAdaptiveWidth()
         .background(Color.phBackground.ignoresSafeArea())
         .overlay(alignment: .bottom) {
             if let toast = store.toastMessage {
@@ -150,6 +202,42 @@ struct ChatView: View {
         } message: {
             Text("It will be removed for everyone in this chat.")
         }
+        // Forward, info, reactions, starred
+        .sheet(item: $forwarding) { message in
+            ForwardMessageSheet(message: message, currentChatId: conversation.id) { chats in
+                guard let user = session.currentUser, let uid = user.id else { return }
+                _ = await store.forward(message, to: chats, senderId: uid, senderName: user.fullName)
+            }
+        }
+        .sheet(item: $infoMessage) { message in
+            MessageInfoSheet(message: message, conversation: conversation, myId: myId)
+        }
+        .sheet(item: $reactionsMessage) { message in
+            ReactionsSheet(message: store.messages.first { $0.id == message.id } ?? message,
+                           memberNames: conversation.memberNames, myId: myId) {
+                if let mine = message.reaction(of: myId) {
+                    Task { await store.react(mine, to: message) }
+                }
+            }
+        }
+        // Polls
+        .sheet(isPresented: $showPollComposer) {
+            PollComposerSheet { poll in
+                guard let user = session.currentUser, let uid = user.id else { return }
+                await store.sendPoll(poll, senderId: uid, senderName: user.fullName)
+            }
+        }
+        .sheet(item: $pollVotesMessage) { message in
+            PollVotesSheet(message: store.messages.first { $0.id == message.id } ?? message,
+                           memberNames: conversation.memberNames, myId: myId)
+        }
+        .sheet(isPresented: $showStarred) {
+            StarredMessagesSheet(messages: store.starredMessages, myId: myId) { message in
+                scrollTarget = message.id
+            } onUnstar: { message in
+                Task { await store.toggleStar(message) }
+            }
+        }
         // Report & block
         .sheet(item: $reportingMessage) { message in
             ReportMessageSheet(message: message) { reason, details, alsoBlock in
@@ -213,6 +301,7 @@ struct ChatView: View {
                 name: conversation.title(me: myId),
                 seed: conversation.avatarSeed(me: myId),
                 isGroup: conversation.isGroup,
+                photoURL: conversation.isGroup ? conversation.photoURL : nil,
                 size: 30
             )
             VStack(alignment: .leading, spacing: 0) {
@@ -232,6 +321,17 @@ struct ChatView: View {
                     Text("Blocked")
                         .font(.caption2)
                         .foregroundStyle(Color.phBrand)
+                } else if let presence = store.presenceText {
+                    // "online" (green dot) or "last seen today at 9:41"
+                    HStack(spacing: 4) {
+                        if presence == "online" {
+                            Circle().fill(Color.green).frame(width: 6, height: 6)
+                        }
+                        Text(presence)
+                    }
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
                 } else if conversation.isProviderChat {
                     Text(iAmProvider ? "About \(conversation.activity?.title ?? "your activity")" : "Provider")
                         .font(.caption2)
@@ -246,12 +346,16 @@ struct ChatView: View {
     @ViewBuilder
     private var trailingButton: some View {
         if conversation.isGroup {
-            Button { showGroupInfo = true } label: {
+            Menu {
+                Button("Group info", systemImage: "info.circle") { showGroupInfo = true }
+                Button("Starred messages", systemImage: "star") { showStarred = true }
+            } label: {
                 Image(systemName: "info.circle")
             }
-            .accessibilityLabel("Group info")
+            .accessibilityLabel("Group options")
         } else if let other = store.otherMemberId {
             Menu {
+                Button("Starred messages", systemImage: "star") { showStarred = true }
                 if iBlockedOther {
                     Button("Unblock \(otherName)") {
                         Task { await store.unblock(userId: other) }
@@ -279,6 +383,15 @@ struct ChatView: View {
 
     @ViewBuilder
     private var topCards: some View {
+        if let pinned = conversation.pinnedMessage {
+            PinnedMessageBanner(pinned: pinned) {
+                scrollTarget = pinned.messageId
+            } onUnpin: {
+                Task { await store.unpinMessage() }
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+        }
         if conversation.isProviderChat, let activity = conversation.activity {
             VStack(spacing: 8) {
                 ChatActivityHeaderCard(activity: activity) {
@@ -321,6 +434,10 @@ struct ChatView: View {
                         if startsNewDay(at: index, in: items) {
                             ChatDayChip(date: message.sentAt)
                         }
+                        if message.id == store.firstUnreadMessageId {
+                            UnreadMessagesDivider()
+                                .id("unread-line")
+                        }
                         MessageBubble(
                             message: message,
                             isMine: message.senderId == myId,
@@ -342,7 +459,19 @@ struct ChatView: View {
                             },
                             replyIsDeleted: message.replyTo.map { reply in
                                 items.contains { $0.id == reply.messageId && $0.isDeleted }
-                            } ?? false
+                            } ?? false,
+                            seenLabel: message.senderId == myId ? store.seenLabel(for: message) : nil,
+                            onReactionsTap: { reactionsMessage = message },
+                            onSwipeReply: (message.isPending || message.isDeleted) ? nil : {
+                                store.editingMessage = nil
+                                store.replyingTo = message
+                                isInputFocused = true
+                            },
+                            
+                            onVote: message.isDeleted ? nil : { (option: Int) -> Void in
+                            },
+                            onSeeVotes: { pollVotesMessage = message },
+                            myId: myId
                         )
                         .id(message.id)
                     }
@@ -359,9 +488,21 @@ struct ChatView: View {
             .scrollDismissesKeyboard(.interactively)
             .onChange(of: items.last?.id) { _, lastId in
                 guard let lastId else { return }
+                // When the chat first opens with unread messages, start at the "Unread messages" line.
+                if !didScrollToUnread, store.firstUnreadMessageId != nil {
+                    didScrollToUnread = true
+                    proxy.scrollTo("unread-line", anchor: .top)
+                    return
+                }
                 withAnimation(.easeOut(duration: 0.2)) {
                     proxy.scrollTo(lastId, anchor: .bottom)
                 }
+            }
+            // Jump to a message (pinned banner, starred messages).
+            .onChange(of: scrollTarget) { _, target in
+                guard let target else { return }
+                withAnimation { proxy.scrollTo(target, anchor: .center) }
+                scrollTarget = nil
             }
             .onChange(of: store.uploadingImage != nil) { _, isUploading in
                 guard isUploading else { return }
@@ -385,7 +526,23 @@ struct ChatView: View {
             onBlock: isMine ? nil : { blockCandidate = (message.senderId, message.senderName) },
             onPin: (isMine && store.isHost(myId)) ? { Task { await store.pin(message) } } : nil,
             onDelete: isMine ? { deleteCandidate = message } : nil,
-            onEdit: (isMine && message.kind == .text) ? { startEditing(message) } : nil
+            onEdit: (isMine && message.kind == .text) ? { startEditing(message) } : nil,
+            onReact: { emoji in Task { await store.react(emoji, to: message) } },
+            myReaction: message.reaction(of: myId),
+            onForward: message.kind == .poll ? nil : { forwarding = message },
+            onStar: { Task { await store.toggleStar(message) } },
+            isStarred: message.isStarred(by: myId),
+            onPinMessage: {
+                Task {
+                    if conversation.pinnedMessage?.messageId == message.id {
+                        await store.unpinMessage()
+                    } else {
+                        await store.pinMessage(message)
+                    }
+                }
+            },
+            isPinned: conversation.pinnedMessage?.messageId == message.id,
+            onInfo: isMine ? { infoMessage = message } : nil
         )
     }
 
@@ -417,8 +574,27 @@ struct ChatView: View {
             }
         } else if store.blockedByOther {
             blockedBar(text: "You can't reply to this conversation.", buttonTitle: nil, action: nil)
+        } else if conversation.isGroup && !conversation.can(myId, .sendMessages) {
+            HStack {
+                Image(systemName: "megaphone")
+                    .foregroundStyle(.secondary)
+                Text("Only admins can send messages.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                Spacer()
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 14)
+            .background(Color(UIColor.secondarySystemGroupedBackground))
+            .overlay(alignment: .top) { Divider() }
+            .accessibilityElement(children: .combine)
         } else {
             VStack(spacing: 0) {
+                if mentionQuery != nil, !(mentionPeople.isEmpty && !showsEveryoneSuggestion) {
+                    MentionSuggestions(people: mentionPeople, showsEveryone: showsEveryoneSuggestion,
+                                       onPick: pickMention)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
                 if let editing = store.editingMessage {
                     editBar(editing)
                 } else if let reply = store.replyingTo {
@@ -530,32 +706,37 @@ struct ChatView: View {
 
     private var inputBar: some View {
         HStack(alignment: .bottom, spacing: 10) {
-            Button {
-                isInputFocused = false
-                showAttachSheet = true
+            Menu {
+                Button("Photo", systemImage: "photo") {
+                    isInputFocused = false
+                    showAttachSheet = true
+                }
+                if conversation.isGroup && conversation.can(myId, .createPolls) {
+                    Button("Poll", systemImage: "chart.bar") {
+                        isInputFocused = false
+                        showPollComposer = true
+                    }
+                }
             } label: {
-                Image(systemName: "photo")
+                Image(systemName: "plus")
                     .font(.system(size: 17))
                     .foregroundStyle(Color.primary)
-                    .frame(width: 44, height: 44)
+                    .frame(width: 38, height: 38)
                     .background(Color(UIColor.secondarySystemGroupedBackground), in: Circle())
                     .overlay(Circle().stroke(Color.secondary.opacity(0.2), lineWidth: 1))
                     .frame(width: 44, height: 44)        // Apple's minimum tap size
                     .contentShape(Rectangle())
             }
-            .disabled(store.uploadingImage != nil)
-            .accessibilityLabel("Add a photo")
+            .disabled(store.uploadingImage != nil || store.editingMessage != nil)
+            .accessibilityLabel("Attach")
+            .accessibilityHint(conversation.isGroup ? "Send a photo or create a poll" : "Send a photo")
 
             TextField("Message…", text: $draft, axis: .vertical)
                 .font(.subheadline)
                 .lineLimit(1...5)
                 .focused($isInputFocused)
-                .padding(.vertical, 4)
-                .frame(minHeight: 44)
                 .padding(.horizontal, 14)
-                // Tapping anywhere on the pill starts typing, not only on the text line.
-                .contentShape(Capsule())
-                .onTapGesture { isInputFocused = true }
+                .padding(.vertical, 10)
                 .background(Color(UIColor.secondarySystemGroupedBackground), in: Capsule())
                 .overlay(Capsule().stroke(Color.secondary.opacity(0.2), lineWidth: 1))
 
@@ -563,7 +744,7 @@ struct ChatView: View {
                 Image(systemName: store.editingMessage == nil ? "paperplane.fill" : "checkmark")
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(.white)
-                    .frame(width: 44, height: 44)
+                    .frame(width: 38, height: 38)
                     .background(canSend ? Color.phBrand : Color.phBrand.opacity(0.4), in: Circle())
                     .frame(width: 44, height: 44)        // Apple's minimum tap size
                     .contentShape(Rectangle())
@@ -595,9 +776,11 @@ struct ChatView: View {
             return
         }
         draft = ""
+        let mentioned = mentionedIds
+        mentionedIds = []
         Task {
-            let ok = await store.send(text: text, senderId: uid, senderName: user.fullName)
-            if !ok { draft = text }   // put the text back so nothing is lost
+            let ok = await store.send(text: text, senderId: uid, senderName: user.fullName, mentioned: mentioned)
+            if !ok { draft = text; mentionedIds = mentioned }   // put the text back so nothing is lost
         }
     }
 

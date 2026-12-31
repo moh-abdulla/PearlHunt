@@ -27,9 +27,8 @@ enum DiscoveryRoute: Hashable {
         case .saved:
             SavedActivitiesView()
         case .messages:
-            // F6 (Messaging) owns this screen; its placeholder content is shown until it's ready.
-            PlaceholderContent(systemImage: "bubble.left.and.bubble.right")
-                .navigationTitle("Messages")
+            // F6 (Hadi): your chats. Uses Discover's NavigationStack, so it has no stack of its own.
+            MessagesListView()
         case .reviews(let id):
             // F7 (Reviews & Ratings): read, write and report reviews for this activity.
             ActivityReviewsView(listingId: id)

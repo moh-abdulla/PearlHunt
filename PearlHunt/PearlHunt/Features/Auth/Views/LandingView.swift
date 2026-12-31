@@ -4,14 +4,12 @@ import SwiftUI
 ///
 /// Follows the iOS Human Interface Guidelines:
 /// - The logo and tagline sit in the middle; the actions sit at the bottom, within easy reach of the thumb.
-/// - "Continue with Apple" uses Apple's own button, at the same size as the other buttons and listed first.
 /// - One main action (Log in) and one secondary action (Sign up).
 /// - Dynamic Type text styles; the screen scrolls if the text is made very large.
 /// - Terms of Use and Privacy Policy open inside the app.
 struct LandingView: View {
     @Binding var path: [AuthRoute]
     @State private var legalSheet: LegalSheet?
-    @State private var appleError: String?
 
     var body: some View {
         GeometryReader { geometry in
@@ -48,17 +46,6 @@ struct LandingView: View {
         .phScreenBackground()
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: PHSpacing.s) {
-                if let appleError {
-                    Label(appleError, systemImage: "exclamationmark.triangle")
-                        .font(.phCaption)
-                        .foregroundStyle(Color.phBrand)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                AppleSignInButton { message in
-                    appleError = message
-                    AccessibilityNotification.Announcement(message).post()
-                }
-                OrDivider()
                 PHButton("Log in") { path.append(.logIn) }
                 PHButton("Sign up", kind: .secondary) { path.append(.signUp) }
                 TermsAgreementText(prefix: "By continuing you agree to the") { isTerms in

@@ -14,6 +14,7 @@ struct F8EditPostView: View {
     let onSave: (F8Post) -> Void
 
     @State private var model: F8EditPostViewModel
+    @State private var now = Date()
 
     init(post: F8Post, onSave: @escaping (F8Post) -> Void) {
         self.post = post
@@ -29,60 +30,67 @@ struct F8EditPostView: View {
 
                 VStack(alignment: .leading, spacing: 14) {
 
-                    F8PageHeader(title: "Edit post") {
+                    F8PageHeader(title: model.canEditContent(at: now) || post.isHighlight ? "Edit post" : "Edit visibility") {
                         if !model.saving {
                             dismiss()
                         }
                     }
 
-                    if post.isHighlight {
+                    if model.canEditContent(at: now) {
 
                         editablePhotos
 
                     } else {
 
-                        F8PostImage(post: post)
+                        F8PostMediaGallery(post: post, detail: true)
                     }
 
-                    Text("Caption")
-                        .font(.system(size: 13))
-                        .foregroundStyle(Color.phInk2)
+                    if model.canEditContent(at: now) {
+                        Text("Caption")
+                            .font(.system(size: 13))
+                            .foregroundStyle(Color.phInk2)
 
-                    TextEditor(text: $model.caption)
-                        .font(.system(size: 15))
-                        .foregroundStyle(Color.phInk)
-                        .scrollContentBackground(.hidden)
-                        .padding(8)
-                        .frame(height: 115)
-                        .background(
-                            Color.phSurface,
-                            in: RoundedRectangle(
-                                cornerRadius: 12
-                            )
-                        )
-                        .overlay {
-
-                            RoundedRectangle(cornerRadius: 12)
-                                .strokeBorder(
-                                    model.caption.count > model.captionLimit
-                                    ? Color.phBrand
-                                    : Color.phLine
+                        TextEditor(text: $model.caption)
+                            .font(.system(size: 15))
+                            .foregroundStyle(Color.phInk)
+                            .scrollContentBackground(.hidden)
+                            .padding(8)
+                            .frame(height: 115)
+                            .background(
+                                Color.phSurface,
+                                in: RoundedRectangle(
+                                    cornerRadius: 12
                                 )
-                        }
+                            )
+                            .overlay {
 
-                    Text(
-                        "\(model.caption.count) / \(model.captionLimit)"
-                    )
-                    .font(.system(size: 12))
-                    .foregroundStyle(
-                        model.caption.count > model.captionLimit
-                        ? Color.phBrand
-                        : Color.phInk2
-                    )
-                    .frame(
-                        maxWidth: .infinity,
-                        alignment: .trailing
-                    )
+                                RoundedRectangle(cornerRadius: 12)
+                                    .strokeBorder(
+                                        model.caption.count > model.captionLimit
+                                        ? Color.phBrand
+                                        : Color.phLine
+                                    )
+                            }
+
+                        Text(
+                            "\(model.caption.count) / \(model.captionLimit)"
+                        )
+                        .font(.system(size: 12))
+                        .foregroundStyle(
+                            model.caption.count > model.captionLimit
+                            ? Color.phBrand
+                            : Color.phInk2
+                        )
+                        .frame(
+                            maxWidth: .infinity,
+                            alignment: .trailing
+                        )
+                    } else if !post.caption.isEmpty {
+
+                        Text(post.caption)
+                            .font(.phBody)
+                            .foregroundStyle(Color.phInk)
+                    }
 
                     if !post.isHighlight {
 
@@ -128,24 +136,48 @@ struct F8EditPostView: View {
             .scrollIndicators(.hidden)
             .disabled(model.saving)
 
-            F8ActionButton(
-                title: model.saving ? "Saving..." : "Save changes"
-            ) {
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                let allowed = F8CommentThreadLogic.canEdit(post.createdAt, now: context.date)
 
-                model.save(session: session) { updated in
-                    onSave(updated)
-                    dismiss()
+                VStack(spacing: 6) {
+                    if !allowed {
+                        Text(post.isHighlight
+                             ? "The five-minute editing period has ended."
+                             : "Caption and photos are locked. You can still change visibility.")
+                            .font(.phFootnote)
+                            .foregroundStyle(Color.phInk2)
+                    }
+                    F8ActionButton(
+                        title: model.saving ? "Saving..." : "Save changes"
+                    ) {
+
+                        model.save(session: session) { updated in
+                            onSave(updated)
+                            dismiss()
+                        }
+                    }
+                    .disabled(!model.canSave(at: context.date))
+                    .opacity(
+                        model.canSave(at: context.date) ? 1 : 0.5
+                    )
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, 12)
                 }
             }
-            .disabled(!model.canSave)
-            .opacity(
-                model.canSave ? 1 : 0.5
-            )
-            .padding(.horizontal, 20)
-            .padding(.bottom, 12)
         }
         .phScreenBackground()
         .interactiveDismissDisabled(model.saving)
+        .task {
+            while !Task.isCancelled {
+                now = Date()
+
+                do {
+                    try await Task.sleep(for: .seconds(1))
+                } catch {
+                    return
+                }
+            }
+        }
         .alert(
             "Could not save changes",
             isPresented: Binding(

@@ -5,27 +5,59 @@ import PhotosUI
 
 // MARK: - Community Home
 
+@MainActor
+final class F8FeedCache {
+    var model: F8CommunityViewModel?
+    var loaded = false
+    var loadedUID: String?
+    var loadedBlocked: Set<String> = []
+    var leftAt: Date?
+    var scrollY: CGFloat = 0
+
+    func noteLeaving() {
+        if leftAt == nil { leftAt = Date() }
+    }
+
+    func resolve(session: SessionStore) -> F8CommunityViewModel {
+        if let model { return model }
+        let created = F8CommunityViewModel(session: session)
+        model = created
+        return created
+    }
+}
+
 struct SocialHomeView: View {
     @Environment(SessionStore.self) private var session
+    @State private var localCache = F8FeedCache()
+    var isActive = true
+    var feedCache: F8FeedCache? = nil
 
     var body: some View {
-        F8CommunityContent(session: session)
+        F8CommunityContent(session: session, isActive: isActive, cache: feedCache ?? localCache)
     }
 }
 
 private struct F8CommunityContent: View {
     let session: SessionStore
+    let isActive: Bool
+    let cache: F8FeedCache
     @State private var model: F8CommunityViewModel
+    @State private var feedPosition = ScrollPosition(edge: .top)
+    @State private var profileTarget: ProfileTarget?
+
+    private var feedVisible: Bool { isActive && model.selectedTab == 0 }
 
     private struct FeedLoadKey: Hashable {
         let uid: String?
         let blocked: Set<String>
-        let tab: Int
+        let visible: Bool
     }
 
-    init(session: SessionStore) {
+    init(session: SessionStore, isActive: Bool, cache: F8FeedCache) {
         self.session = session
-        _model = State(initialValue: F8CommunityViewModel(session: session))
+        self.isActive = isActive
+        self.cache = cache
+        _model = State(initialValue: cache.resolve(session: session))
     }
 
     var body: some View {
@@ -37,8 +69,7 @@ private struct F8CommunityContent: View {
             tabSelector
                 .padding(.horizontal, 20)
 
-            if model.selectedTab == 0 {
-
+            ZStack {
                 ScrollView {
 
                     VStack(spacing: 14) {
@@ -82,10 +113,18 @@ private struct F8CommunityContent: View {
                     .padding(.bottom, 20)
                 }
                 .scrollIndicators(.hidden)
+                .scrollPosition($feedPosition)
+                .refreshable { await resumeFeed(force: true) }
+                .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                    max(0, geometry.contentOffset.y + geometry.contentInsets.top)
+                } action: { _, y in
+                    if feedVisible && cache.leftAt == nil { cache.scrollY = y }
+                }
+                .opacity(model.selectedTab == 0 ? 1 : 0)
+                .allowsHitTesting(feedVisible)
+                .accessibilityHidden(!feedVisible)
 
-            } else {
-
-                MessagingHomeView()
+                if model.selectedTab != 0 { MessagingHomeView() }
             }
         }
         .padding(.top, 8)
@@ -98,8 +137,9 @@ private struct F8CommunityContent: View {
         .toolbarBackground(.visible, for: .tabBar)
         .task(id: FeedLoadKey(uid: model.userID,
                               blocked: BlockList.shared.blockedIds,
-                              tab: model.selectedTab)) {
-            if model.selectedTab == 0 { await model.loadMyPosts() }
+                              visible: feedVisible)) {
+            guard feedVisible else { return }
+            await resumeFeed()
         }
         .alert("Community Feed", isPresented: Binding(
             get: { model.databaseError != nil },
@@ -116,39 +156,50 @@ private struct F8CommunityContent: View {
                    where: { $0.id == id }
                ) {
 
-                F8ContentOptions(
-                    content: "post",
-                    isMine: model.isMine(post),
-                    canReport: model.userID != nil,
-                    alreadyReported: model.userID.map {
-                        post.reports[$0] != nil
-                    } ?? false,
-                    onClose: {
-                        model.optionsPostID = nil
-                    },
-                    onEdit: {
-                        model.optionsPostID = nil
-                        model.editingPost = post
-                    },
-                    onDelete: {
-                        model.deletePost(id)
-                    },
-                    onReport: { reason in
-                        model.reportPost(id, reason: reason)
-                    }
-                )
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    F8ContentOptions(
+                        content: "post",
+                        isMine: model.isMine(post),
+                        canReport: model.userID != nil,
+                        alreadyReported: model.userID.map {
+                            post.reports[$0] != nil
+                        } ?? false,
+                        onClose: {
+                            model.optionsPostID = nil
+                        },
+                        onEdit: {
+                            model.optionsPostID = nil
+                            guard !post.isHighlight || F8CommentThreadLogic.canEdit(post.createdAt, now: .now) else {
+                                model.databaseError = "The five-minute editing period has ended."
+                                return
+                            }
+                            model.editingPost = post
+                        },
+                        onDelete: {
+                            model.deletePost(id)
+                        },
+                        onReport: { reason in
+                            model.reportPost(id, reason: reason)
+                        },
+                        canEdit: !post.isHighlight || F8CommentThreadLogic.canEdit(post.createdAt, now: context.date),
+                        editTitle: post.isHighlight ? "Edit" :
+                            (F8CommentThreadLogic.canEdit(post.createdAt, now: context.date)
+                             ? nil : "Edit visibility")
+                    )
+                }
             }
         }
         .fullScreenCover(
             isPresented: $model.showSharePreview
         ) {
 
-            F8EntryPicker { entry, caption, visibility in
+            F8EntryPicker { entry, caption, visibility, photos in
 
-                model.publish(
+                try await model.publish(
                     caption: caption,
                     visibility: visibility,
-                    entry: entry
+                    entry: entry,
+                    photos: photos
                 )
             }
             .phAdaptiveWidth()
@@ -177,11 +228,15 @@ private struct F8CommunityContent: View {
             }
             .phAdaptiveWidth()
         }
+        .fullScreenCover(item: $profileTarget) { target in
+            PublicProfileView(userId: target.id, fallbackName: target.name)
+        }
         .fullScreenCover(
             item: $model.selectedCommentPost
         ) { post in
 
             F8CommentsView(
+                community: model,
                 post: post,
                 comments: Binding(
                     get: {
@@ -195,6 +250,38 @@ private struct F8CommunityContent: View {
             )
             .phAdaptiveWidth()
         }
+    }
+
+    // MARK: - Feed session cache
+
+    @MainActor
+    private func resumeFeed(force: Bool = false) async {
+        guard let uid = model.userID else { return }
+        if force && model.databaseBusy { return }
+
+        let blocked = BlockList.shared.blockedIds
+        let absence = cache.leftAt
+        let expired = absence.map { Date().timeIntervalSince($0) >= 120 } ?? false
+        let sameContext = cache.loadedUID == uid && cache.loadedBlocked == blocked
+        let hasContent = !model.posts.isEmpty
+        let canReuse = sameContext && (cache.loaded || hasContent)
+        cache.leftAt = nil
+
+        if !force && !expired && canReuse {
+            if absence != nil { feedPosition.scrollTo(y: cache.scrollY) }
+            return
+        }
+
+        cache.loaded = false
+        cache.loadedUID = uid
+        cache.loadedBlocked = blocked
+        if !force {
+            cache.scrollY = 0
+            feedPosition.scrollTo(edge: .top)
+        }
+        let succeeded = await model.loadMyPosts(preserveExisting: sameContext && hasContent)
+        guard !Task.isCancelled, model.userID == uid else { return }
+        cache.loaded = succeeded
     }
 
     // MARK: - Header
@@ -272,6 +359,7 @@ private struct F8CommunityContent: View {
 
         Button {
 
+            if model.selectedTab == 0 && index != 0 { cache.noteLeaving() }
             model.selectedTab = index
 
         } label: {
@@ -370,6 +458,12 @@ private struct F8CommunityContent: View {
                 },
                 onOptions: {
                     model.optionsPostID = post.id
+                },
+                likeBusy: model.postLikesBusy.contains(post.id),
+                onProfile: {
+                    if let uid = post.authorID, !uid.isEmpty, !BlockList.shared.isBlocked(uid) {
+                        profileTarget = ProfileTarget(id: uid, name: post.name)
+                    }
                 }
             )
         }
