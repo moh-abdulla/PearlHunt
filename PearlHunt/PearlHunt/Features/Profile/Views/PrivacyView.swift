@@ -27,19 +27,7 @@ struct PrivacyView: View {
                     .foregroundColor(.secondary)
             }
 
-            Section(header: Text("BLOCKED USERS")) {
-                NavigationLink {
-                    BlockedUsersView()
-                } label: {
-                    HStack {
-                        Label("Blocked users", systemImage: "nosign")
-                        Spacer()
-                        Text("\(BlockList.shared.blockedIds.count)")
-                            .foregroundStyle(.secondary)
-                    }
-                }
-            }
-
+           
             if let errorMessage {
                 Text(errorMessage).font(.caption).foregroundStyle(Color.phBrand)
             }

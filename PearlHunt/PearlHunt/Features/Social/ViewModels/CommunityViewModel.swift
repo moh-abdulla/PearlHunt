@@ -42,7 +42,7 @@ final class F8CommunityViewModel {
         posts.filter { post in
 
             if let authorID = post.authorID,
-               blockedIDs.contains(authorID) {
+               blockedIDs.contains(authorID) || BlockList.shared.isBlocked(authorID) {
                 return false
             }
 
@@ -247,6 +247,7 @@ final class F8CommunityViewModel {
         friendIDs = []
         blockedIDs = []
         guard let uid = userID else { return }
+        BlockList.shared.start(uid: uid)
         databaseBusy = true
         defer { databaseBusy = false }
         do {
@@ -260,7 +261,7 @@ final class F8CommunityViewModel {
 
             friendIDs = Set(friendships
                 .filter { $0.status == "accepted" }
-                .map { $0.otherID(for: uid) })
+                .map { $0.otherID(for: uid) }).subtracting(BlockList.shared.blockedIds)
 
             blockedIDs = Set(friendships
                 .filter { $0.status == "blocked" }
@@ -288,7 +289,7 @@ final class F8CommunityViewModel {
                 guard let authorID = post.authorID else {
                     return true
                 }
-                return !blockedIDs.contains(authorID)
+                return !blockedIDs.contains(authorID) && !BlockList.shared.isBlocked(authorID)
             }.sorted {
                 $0.createdAt > $1.createdAt
             }
@@ -331,7 +332,7 @@ final class F8CommunityViewModel {
                     comment.remoteReportCount = status.0
                     comment.reports = status.1
                     if let authorID = comment.authorID,
-                       blockedIDs.contains(authorID) {
+                       blockedIDs.contains(authorID) || BlockList.shared.isBlocked(authorID) {
                         continue
                     }
 

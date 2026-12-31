@@ -85,19 +85,43 @@ struct BookingService {
     }
 
     // marks the booking cancelled, saves the refund, gives the spots back,
-    // then offers them to the waitlist
+    // then offers them to the waitlist. it checks the booking is still confirmed first,
+    // so tapping twice or cancelling on two phones can't give the spots back twice
     func cancelBooking(_ booking: Booking, refund: Double, paymentStatus: PaymentStatus) async throws {
         guard let id = booking.id else { return }
-        let batch = db.batch()
-        batch.updateData([
-            "status": BookingStatus.cancelled.rawValue,
-            "paymentStatus": paymentStatus.rawValue,
-            "refundAmount": refund,
-            "cancelledAt": Timestamp(date: .now)
-        ], forDocument: bookings.document(id))
-        batch.updateData(["bookedCount": FieldValue.increment(Int64(-booking.people))],
-                         forDocument: slots.document(booking.slotId))
-        try await batch.commit()
+        let bookingRef = bookings.document(id)
+        let slotRef = slots.document(booking.slotId)
+        let people = booking.people
+        let confirmed = BookingStatus.confirmed.rawValue
+        let cancelled = BookingStatus.cancelled.rawValue
+        let newPaymentStatus = paymentStatus.rawValue
+        let changed = BookingError.bookingChanged.nsError
+
+        _ = try await db.runTransaction { transaction, errorPointer -> Any? in
+            do {
+                let current = try transaction.getDocument(bookingRef)
+                let slot = try transaction.getDocument(slotRef)
+                guard current.data()?["status"] as? String == confirmed else {
+                    errorPointer?.pointee = changed
+                    return nil
+                }
+
+                transaction.updateData([
+                    "status": cancelled,
+                    "paymentStatus": newPaymentStatus,
+                    "refundAmount": refund,
+                    "cancelledAt": Timestamp(date: .now)
+                ], forDocument: bookingRef)
+                if slot.exists {
+                    let booked = slot.data()?["bookedCount"] as? Int ?? 0
+                    transaction.updateData(["bookedCount": max(0, booked - people)], forDocument: slotRef)
+                }
+                return nil
+            } catch {
+                errorPointer?.pointee = error as NSError
+                return nil
+            }
+        }
         try? await promoteWaitlist(slotId: booking.slotId)
     }
 
@@ -140,13 +164,35 @@ struct BookingService {
         return saved
     }
 
+    // only while they're still waiting. if they got the spot a moment ago it's a real booking now,
+    // so it has to be cancelled instead
     func leaveWaitlist(_ booking: Booking) async throws {
         guard let id = booking.id else { return }
-        let batch = db.batch()
-        batch.deleteDocument(bookings.document(id))
-        batch.updateData(["waitlistCount": FieldValue.increment(Int64(-1))],
-                         forDocument: slots.document(booking.slotId))
-        try await batch.commit()
+        let bookingRef = bookings.document(id)
+        let slotRef = slots.document(booking.slotId)
+        let waitlisted = BookingStatus.waitlisted.rawValue
+        let gotSpot = BookingError.gotSpotAlready.nsError
+
+        _ = try await db.runTransaction { transaction, errorPointer -> Any? in
+            do {
+                let current = try transaction.getDocument(bookingRef)
+                let slot = try transaction.getDocument(slotRef)
+                guard current.data()?["status"] as? String == waitlisted else {
+                    errorPointer?.pointee = gotSpot
+                    return nil
+                }
+
+                transaction.deleteDocument(bookingRef)
+                if slot.exists {
+                    let waiting = slot.data()?["waitlistCount"] as? Int ?? 0
+                    transaction.updateData(["waitlistCount": max(0, waiting - 1)], forDocument: slotRef)
+                }
+                return nil
+            } catch {
+                errorPointer?.pointee = error as NSError
+                return nil
+            }
+        }
     }
 
     // when spots free up, the people waiting get them in the order they joined.
@@ -228,6 +274,13 @@ struct BookingService {
         return result as? Int ?? 0
     }
 
+    // the explorer is fine with the new time after the provider moved the session.
+    // the provider sees the answer on the session's screen (F2)
+    func acceptMovedTime(_ booking: Booking) async throws {
+        guard let id = booking.id else { return }
+        try await bookings.document(id).updateData(["moveResponse": MoveResponse.confirmed.rawValue])
+    }
+
     //rescheduling
     // moves a booking to another time of the same activity in one transaction:
     // the new time takes the spots and the old time gets them back
@@ -240,13 +293,23 @@ struct BookingService {
         let newStart = newSlot.startDate
         let newEnd = newSlot.endDate
         let now = Date.now
+        let confirmed = BookingStatus.confirmed.rawValue
+        let changed = BookingError.bookingChanged.nsError
 
         _ = try await db.runTransaction { transaction, errorPointer -> Any? in
             let snapshot: DocumentSnapshot
+            let current: DocumentSnapshot
             do {
+                current = try transaction.getDocument(bookingRef)
                 snapshot = try transaction.getDocument(newSlotRef)
             } catch {
                 errorPointer?.pointee = error as NSError
+                return nil
+            }
+
+            // it might have been cancelled on another phone
+            guard current.data()?["status"] as? String == confirmed else {
+                errorPointer?.pointee = changed
                 return nil
             }
 
@@ -263,7 +326,8 @@ struct BookingService {
                 "slotId": newSlotId,
                 "startDate": Timestamp(date: newStart),
                 "endDate": Timestamp(date: newEnd),
-                "rescheduledAt": Timestamp(date: now)
+                "rescheduledAt": Timestamp(date: now),
+                "moveResponse": FieldValue.delete()
             ], forDocument: bookingRef)
             return nil
         }
@@ -276,6 +340,7 @@ struct BookingService {
         moved.startDate = newStart
         moved.endDate = newEnd
         moved.rescheduledAt = now
+        moved.moveResponse = nil
         return moved
     }
 }
@@ -286,6 +351,12 @@ enum BookingError: LocalizedError {
     case spotsAvailable
     case alreadyOnThisTime
     case clash(String)
+    case waitlistClash(String)
+    case notAvailable
+    case alreadyStarted
+    case tooLateToMove
+    case bookingChanged
+    case gotSpotAlready
 
     var errorDescription: String? {
         switch self {
@@ -300,6 +371,18 @@ enum BookingError: LocalizedError {
             "You already have a booking or a waitlist place for this time."
         case .clash(let title):
             "This clashes with your booking for \(title) at the same time."
+        case .waitlistClash(let title):
+            "You're on the waitlist for \(title) at the same time. Leave that waitlist first."
+        case .notAvailable:
+            "This activity isn't available to book right now."
+        case .alreadyStarted:
+            "This time isn't available anymore. Please go back and pick another one."
+        case .tooLateToMove:
+            "This booking starts in less than 2 days, so it can't be rescheduled."
+        case .bookingChanged:
+            "This booking has changed since you opened it. Pull down to refresh."
+        case .gotSpotAlready:
+            "You just got a spot, so you're not on the waitlist anymore. Pull down to refresh."
         }
     }
 

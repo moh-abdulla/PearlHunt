@@ -1,8 +1,10 @@
 import SwiftUI
+import FirebaseFirestore
 
 /// A person's profile, opened by tapping them in Messaging:
 /// the chat header (1-to-1 and provider chats), a sender's name in a group, or a member in Group info.
-/// Shows their photo, name, role, bio and hobbies, with Message, Block / Unblock and Report.
+/// Shows their photo, name, role, bio and hobbies, with Message, Mute chat, Block / Unblock and Report.
+/// "Mute chat" works like WhatsApp: 8 hours, 1 day, 1 week or Always (or Unmute).
 ///
 /// "Add friend" belongs to F8 (Ali Khamis). When friends exist, pass a `friendButton`:
 ///     UserProfileSheet(userId: id, fallbackName: name) { userId in AnyView(AddFriendButton(userId: userId)) }
@@ -16,6 +18,9 @@ struct UserProfileSheet: View {
     var showsMessageButton = true
     /// Called with the chat to open when the user taps "Message".
     var onOpenChat: ((Conversation) -> Void)? = nil
+    /// The chat this sheet was opened from (so "Mute chat" mutes that chat). If nil, the sheet
+    /// looks for your 1-to-1 chat with this person instead.
+    var chatStore: ChatStore? = nil
     /// Slot for F8's friend-request button.
     var friendButton: ((String) -> AnyView)? = nil
 
@@ -28,11 +33,17 @@ struct UserProfileSheet: View {
     @State private var isOpeningChat = false
     @State private var toast: String?
     @State private var errorMessage: String?
+    /// Your 1-to-1 chat with this person, if the sheet wasn't given one (used by "Mute chat").
+    @State private var foundChat: Conversation?
+    @State private var muteBusy = false
+    @State private var showFullProfile = false
 
     private var myId: String { session.currentUser?.id ?? "" }
     private var isMe: Bool { userId == myId }
     private var name: String { user?.fullName ?? fallbackName }
     private var isBlocked: Bool { BlockList.shared.isBlocked(userId) }
+    /// The chat "Mute chat" applies to (live when it comes from the open chat).
+    private var muteChat: Conversation? { chatStore?.conversation ?? foundChat }
 
     var body: some View {
         NavigationStack {
@@ -121,6 +132,10 @@ struct UserProfileSheet: View {
             }
         }
         .presentationDetents([.medium, .large])
+        // Full page, like the prototype (its own ‹ back button closes it).
+        .fullScreenCover(isPresented: $showFullProfile) {
+            PublicProfileView(userId: userId, fallbackName: name)
+        }
     }
 
     private var header: some View {
@@ -130,6 +145,21 @@ struct UserProfileSheet: View {
                 .font(.phTitle2)
                 .foregroundStyle(Color.phInk)
                 .accessibilityAddTraits(.isHeader)
+            // "View profile" → their full profile page: badges, counts and public Hobby Log.
+            Button {
+                showFullProfile = true
+            } label: {
+                Text("View profile")
+                    .font(.phCallout)
+                    .foregroundStyle(Color.phBrand)
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 32)
+                    .background(Color.phBrandTint, in: Capsule())
+                    .frame(minHeight: 44)          // easy to tap
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Shows \(name)'s badges and friends")
             HStack(spacing: 6) {
                 if let role = user?.role {
                     Text(role.displayName)
@@ -164,6 +194,9 @@ struct UserProfileSheet: View {
                     Task { await openChat() }
                 }
             }
+            if let chat = muteChat {
+                muteMenu(for: chat)
+            }
             if isBlocked {
                 PHButton("Unblock", kind: .secondary, systemImage: "nosign") {
                     Task { await setBlocked(false) }
@@ -174,6 +207,86 @@ struct UserProfileSheet: View {
             PHButton("Report", kind: .ghost, systemImage: "flag") { showReport = true }
         }
         .padding(.top, PHSpacing.s)
+    }
+
+    /// "Mute chat" → 8 hours / 1 day / 1 week / Always, or Unmute. Looks like the other buttons.
+    private func muteMenu(for chat: Conversation) -> some View {
+        let isMuted = chat.isMuted(for: myId)
+        return Menu {
+            if isMuted {
+                Button {
+                    Task { await setChatMute(nil, chat: chat) }
+                } label: {
+                    Label("Unmute", systemImage: "bell")
+                }
+            }
+            Section("Mute for") {
+                ForEach(ChatMuteDuration.allCases) { duration in
+                    Button(duration.rawValue) {
+                        Task { await setChatMute(duration, chat: chat) }
+                    }
+                }
+            }
+        } label: {
+            ZStack {
+                VStack(spacing: 2) {
+                    HStack(spacing: PHSpacing.xs) {
+                        Image(systemName: isMuted ? "bell.slash.fill" : "bell.slash")
+                        Text(isMuted ? "Muted" : "Mute chat")
+                    }
+                    .font(.phButton)
+                    if let description = chat.muteDescription(for: myId), description != "Muted" {
+                        Text(description)            // e.g. "Muted until 9:30 PM"
+                            .font(.phCaption)
+                            .foregroundStyle(Color.phInk2)
+                    }
+                }
+                .opacity(muteBusy ? 0 : 1)
+                if muteBusy { ProgressView().tint(.phInk) }
+            }
+            .foregroundStyle(Color.phInk)
+            .frame(maxWidth: .infinity, minHeight: 52)
+            .contentShape(Rectangle())
+            .overlay {
+                RoundedRectangle(cornerRadius: PHRadius.m, style: .continuous)
+                    .strokeBorder(Color.phInk, lineWidth: 1.5)
+            }
+        }
+        .disabled(muteBusy)
+        .accessibilityLabel(chat.muteDescription(for: myId) ?? "Mute chat")
+        .accessibilityHint("Choose how long to mute this chat")
+    }
+
+    private func setChatMute(_ duration: ChatMuteDuration?, chat: Conversation) async {
+        guard !myId.isEmpty, !muteBusy else { return }
+        muteBusy = true
+        defer { muteBusy = false }
+        do {
+            try await ChatService().setMute(duration, conversationId: chat.id, uid: myId)
+            switch duration {
+            case .none: showToast("Chat unmuted.")
+            case .some(.always): showToast("Chat muted.")
+            case .some(let timed): showToast("Chat muted for \(timed.rawValue).")
+            }
+            // The open chat updates by itself; a chat we looked up needs reading again.
+            if chatStore == nil { foundChat = await directChat() }
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    /// Your 1-to-1 (or provider) chat with this person, if you have one.
+    private func directChat() async -> Conversation? {
+        guard !myId.isEmpty, !isMe else { return nil }
+        let snapshot = try? await Firestore.firestore().collection(ChatCollections.conversations)
+            .whereField("memberIds", arrayContains: myId)
+            .getDocuments()
+        for document in snapshot?.documents ?? [] {
+            guard var chat = try? document.data(as: Conversation.self) else { continue }
+            chat.id = document.documentID
+            if !chat.isGroup && chat.memberIds.contains(userId) { return chat }
+        }
+        return nil
     }
 
     private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
@@ -190,6 +303,7 @@ struct UserProfileSheet: View {
     private func load() async {
         if !myId.isEmpty { BlockList.shared.start(uid: myId) }
         user = try? await UserService().fetchUser(uid: userId)
+        if chatStore == nil { foundChat = await directChat() }
         isLoading = false
     }
 

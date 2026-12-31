@@ -29,10 +29,21 @@ struct AuthService {
     /// F5 sign-up flow: creates the Firebase account and the full `users/{uid}` profile in one go
     /// (role, bio, hobbies, photo, provider details), then sends the verification email.
     func signUp(profile: AppUser, password: String) async throws {
+        // The "verify your email" screen is only shown right after signing up (see AppRouter).
+        SignUpVerification.isPending = true
         let result = try await Auth.auth().createUser(withEmail: profile.email, password: password)
         var user = profile
         user.id = nil
         try await userService.createUser(user, uid: result.user.uid)
+        // Username: reserve it so they can log in with it. If someone took it in the meantime,
+        // the account still works — they can pick another one in Edit profile.
+        if let username = profile.username, !username.isEmpty {
+            do {
+                try await UsernameService().claim(username, uid: result.user.uid, email: profile.email)
+            } catch {
+                try? await UsernameService().clearUsername(uid: result.user.uid)
+            }
+        }
         try await result.user.sendEmailVerification()
     }
 
@@ -60,4 +71,10 @@ extension Error {
         default: return self.localizedDescription
         }
     }
+}
+
+/// F5: true only between signing up and verifying the email, on this phone.
+/// Logging in to an existing account never sets it, so the verify screen never shows when logging in.
+enum SignUpVerification {
+    nonisolated(unsafe) static var isPending = false
 }

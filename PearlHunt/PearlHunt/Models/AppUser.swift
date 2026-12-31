@@ -14,6 +14,9 @@ nonisolated struct AppUser: Identifiable, Codable, Hashable {
     var photoURL: String?               // Cloudinary URL
     var createdAt: Date
 
+    // F5 · Username (log in with it instead of the email). Also in `usernames/{username}`.
+    var username: String? = nil
+
     // F5 · Profile setup / Edit profile
     var hobbies: [String]? = nil        // preferred hobby categories
     var acceptedTermsAt: Date? = nil    // when they agreed to the Terms of Use and Privacy Policy

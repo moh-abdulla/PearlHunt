@@ -59,7 +59,7 @@ enum HelpContent {
         HelpArticle(id: "report", topic: .safety, question: "How do I report a listing, post or message?",
                     summary: "Use the ⋯ menu, or long-press a message.",
                     body: ["Tap ⋯ on a listing or post and choose Report. In a chat, long-press the message and choose Report message. Reports are anonymous.",
-                           "You can also block someone so they can't message you. Manage blocked people in Settings → Blocked users."]),
+                           "You can also block someone so they can't message you. Manage blocked people in Profile → Friends → Blocked users (or Account settings for non-explorers)."]),
         HelpArticle(id: "badges", topic: .badges, question: "How do badges work?",
                     summary: "Earn badges by logging activities in your Hobby Log.",
                     body: ["Each activity you log in your Hobby Log counts towards badges — for example, “Ten Pearls” for ten activities. New badges show on your profile and in Notifications."])

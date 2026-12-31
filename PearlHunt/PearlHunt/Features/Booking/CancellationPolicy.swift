@@ -7,6 +7,7 @@ import Foundation
 // pay at venue takes a 50% deposit by card, and the refunds above are of that deposit,
 // so someone who doesn't show up still leaves the provider with something for the empty spot
 // the hour counts from when the booking was confirmed, so someone who comes off the waitlist gets it too
+// if the provider moves the session, it's a full refund (or a free move) until the explorer answers
 enum CancellationPolicy {
     static let gracePeriod: TimeInterval = 60 * 60
     static let graceMinimumNotice: TimeInterval = 24 * 60 * 60
@@ -80,10 +81,14 @@ enum CancellationPolicy {
     }
 
     static func steps(for booking: Booking) -> [Step] {
-        steps(start: booking.startDate, confirmedAt: booking.confirmedTime)
+        if booking.needsMoveAnswer {
+            return [Step(outcome: .fullRefund, title: "Full refund", when: "The provider moved this session")]
+        }
+        return steps(start: booking.startDate, confirmedAt: booking.confirmedTime)
     }
 
     static func outcome(for booking: Booking, at now: Date = .now) -> Outcome {
+        if booking.needsMoveAnswer { return .fullRefund }
         if let graceEnd = graceEnd(for: booking), now <= graceEnd {
             return .fullRefund
         }
@@ -97,9 +102,9 @@ enum CancellationPolicy {
         booking.status == .confirmed && outcome(for: booking, at: now) != .notAllowed
     }
 
-    // rescheduling has the same deadline, up to 2 days before the start
+    // rescheduling has the same deadline, up to 2 days before the start, unless the provider moved the session
     static func canReschedule(_ booking: Booking, at now: Date = .now) -> Bool {
-        booking.status == .confirmed && now < cancelDeadline(for: booking)
+        booking.status == .confirmed && (now < cancelDeadline(for: booking) || booking.needsMoveAnswer)
     }
 
     // free cancellation ends 1 hour after confirming, or 24 hours before the start if that's sooner.
@@ -140,6 +145,9 @@ enum CancellationPolicy {
         }
         let refund = refundAmount(for: booking, at: now).bhdText
         let what = booking.paymentMethod == .payAtVenue ? "your deposit" : "it"
+        if booking.needsMoveAnswer {
+            return "The provider moved this session, so you'll get all of \(what) back: \(refund)."
+        }
         switch outcome(for: booking, at: now) {
         case .fullRefund: return "You're still in your free hour, so you'll get all of \(what) back: \(refund)."
         case .partialRefund: return "Your free hour has passed, so you'll get half of \(what) back: \(refund)."

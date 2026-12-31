@@ -171,6 +171,7 @@ struct ProfileSetupView: View {
             status = "Creating your account…"
             var profile = AppUser(id: nil, fullName: draft.trimmedName, email: draft.trimmedEmail, role: draft.role,
                                   bio: draft.bio.isEmpty ? nil : draft.bio, photoURL: photoURL, createdAt: .now)
+            profile.username = draft.normalizedUsername.isEmpty ? nil : draft.normalizedUsername
             profile.hobbies = HobbyCategories.all.filter(draft.hobbies.contains)
             profile.acceptedTermsAt = .now
             if isProvider {
@@ -180,7 +181,13 @@ struct ProfileSetupView: View {
                 profile.documentURL = documentURL
                 profile.applicationSubmittedAt = .now
             }
-            try await AuthService().signUp(profile: profile, password: draft.password)
+            if let appleUser = Auth.auth().currentUser {
+                // Continue with Apple: the account already exists, so only the profile is saved.
+                // (Apple has already checked the email, so there's no verification step.)
+                try await UserService().createUser(profile, uid: appleUser.uid)
+            } else {
+                try await AuthService().signUp(profile: profile, password: draft.password)
+            }
 
             // 3. Load it. AppRouter then shows "Verify your email" (and, for providers, the review screen).
             await session.refreshUser()

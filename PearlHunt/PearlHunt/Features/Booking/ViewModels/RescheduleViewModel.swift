@@ -53,15 +53,30 @@ final class RescheduleViewModel {
     func reschedule(userId: String?) async {
         guard let slot = selectedSlot, let userId else { return }
         errorMessage = nil
+        // checked again here, because the screen might have been open since before the deadline
+        guard CancellationPolicy.canReschedule(booking) else {
+            errorMessage = BookingError.tooLateToMove.errorDescription
+            return
+        }
+        guard slot.startDate > .now else {
+            errorMessage = BookingError.alreadyStarted.errorDescription
+            return
+        }
         isSaving = true
         defer { isSaving = false }
 
-        // the new time cannot overlap another of your bookings
+        // the new time cannot overlap another of your bookings, or a waitlist place that could turn into one
         let mine = (try? await service.fetchBookings(userId: userId)) ?? []
         if let clash = mine.first(where: {
             $0.id != booking.id && $0.status == .confirmed && $0.overlaps(start: slot.startDate, end: slot.endDate)
         }) {
             errorMessage = BookingError.clash(clash.activityTitle).errorDescription
+            return
+        }
+        if let waiting = mine.first(where: {
+            $0.status == .waitlisted && $0.overlaps(start: slot.startDate, end: slot.endDate)
+        }) {
+            errorMessage = BookingError.waitlistClash(waiting.activityTitle).errorDescription
             return
         }
 

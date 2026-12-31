@@ -35,7 +35,7 @@ struct CardPaymentView: View {
                 MessageBanner(text: "Demo payment, no real card is charged. You can use 4242 4242 4242 4242.", style: .info)
 
                 PHTextField("Name on card", text: $viewModel.cardName, systemImage: "person",
-                            prompt: "Mohamed Abdulla", contentType: .name, error: viewModel.cardNameError)
+                            prompt: "Ali Ahmed", contentType: .name, error: viewModel.cardNameError)
 
                 PHTextField("Card number", text: $viewModel.cardNumber, systemImage: "creditcard",
                             prompt: "1234 5678 9012 3456", keyboard: .numberPad, error: viewModel.cardNumberError)
@@ -57,9 +57,20 @@ struct CardPaymentView: View {
         .phScreenBackground()
         .navigationTitle(screenTitle)
         .navigationBarTitleDisplayMode(.inline)
-        .onChange(of: viewModel.cardNumber) { viewModel.formatCardNumber() }
-        .onChange(of: viewModel.cardExpiry) { viewModel.formatExpiry() }
-        .onChange(of: viewModel.cardCVV) { viewModel.formatCVV() }
+        // tidy up while typing, and clear a field's error once it's being fixed
+        .onChange(of: viewModel.cardName) { viewModel.cardNameError = nil }
+        .onChange(of: viewModel.cardNumber) {
+            viewModel.formatCardNumber()
+            viewModel.cardNumberError = nil
+        }
+        .onChange(of: viewModel.cardExpiry) {
+            viewModel.formatExpiry()
+            viewModel.cardExpiryError = nil
+        }
+        .onChange(of: viewModel.cardCVV) {
+            viewModel.formatCVV()
+            viewModel.cardCVVError = nil
+        }
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: PHSpacing.s) {
                 BookingPolicyBar(viewModel: viewModel)

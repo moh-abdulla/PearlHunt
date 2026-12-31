@@ -28,6 +28,7 @@ struct BlockedUsersView: View {
                         HStack(spacing: 12) {
                             ChatAvatar(name: person.name, seed: person.id, photoURL: person.photoURL, size: 36)
                             Text(person.name)
+                                .lineLimit(1)
                             Spacer()
                             Button("Unblock") { unblock(person) }
                                 .font(.subheadline.weight(.medium))
@@ -40,7 +41,7 @@ struct BlockedUsersView: View {
                         }
                     }
                 } footer: {
-                    Text("Blocked people can't message you, and you won't see their messages in group chats.")
+                    Text("Blocked people can't message you, their chat is hidden from Messages, and you won't see their messages in group chats. Unblock someone to see your chat with them again.")
                 }
             }
         }
@@ -73,7 +74,7 @@ struct BlockedUsersView: View {
         // Only look up names we don't have yet.
         let missing = ids.filter { id in !people.contains { $0.id == id } }
         if !missing.isEmpty {
-            people += await blockService.contacts(for: missing)
+            people += await blockService.contacts(for: missing, me: session.currentUser?.id)
             people.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         }
         isLoading = false
@@ -84,7 +85,7 @@ struct BlockedUsersView: View {
             do {
                 try await blockList.unblock(person.id)
                 // Prototype: UserUnblocked — confirm it worked.
-                toast = "\(person.name) unblocked. They can find and message you again."
+                toast = "\(person.name) unblocked. Your chat with them is back in Messages."
                 try? await Task.sleep(for: .seconds(3))
                 toast = nil
             } catch {

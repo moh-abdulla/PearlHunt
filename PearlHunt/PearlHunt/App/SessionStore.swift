@@ -16,6 +16,10 @@ final class SessionStore {
 
     private(set) var state: State = .loading
 
+    /// F5 (Hadi): signed in with Apple for the first time, so there's no profile yet.
+    /// AppRouter shows Account type → Set up your profile until it's created.
+    private(set) var needsProfileSetup = false
+
     /// The signed-in user's profile, or nil when signed out.
     var currentUser: AppUser? {
         if case .signedIn(let user) = state { return user }
@@ -51,10 +55,27 @@ final class SessionStore {
 
     private func loadProfile(uid: String?, email: String, displayName: String) async {
         guard let uid else {
+            BlockList.shared.stop()
+            needsProfileSetup = false
             state = .signedOut
             return
         }
-        if let user = try? await userService.fetchUser(uid: uid) {
+        let fetched: AppUser?
+        var profileIsMissing = false
+        do {
+            fetched = try await userService.fetchUser(uid: uid)
+            profileIsMissing = fetched == nil
+        } catch {
+            fetched = nil      // e.g. no internet — don't treat it as a new account
+        }
+        // Only Apple sign-ins create the account before the profile (email sign-up saves both together).
+        let signedInWithApple = Auth.auth().currentUser?.providerData.contains { $0.providerID == "apple.com" } ?? false
+        needsProfileSetup = profileIsMissing && signedInWithApple
+
+        guard Auth.auth().currentUser?.uid == uid else { return }
+        BlockList.shared.start(uid: uid)
+
+        if let user = fetched {
             state = .signedIn(user)
         } else {
             // Signed in, but the profile document isn't there (yet).
@@ -73,6 +94,8 @@ final class SessionStore {
 
     func signOut() {
         try? Auth.auth().signOut()
+        BlockList.shared.stop()
+        needsProfileSetup = false
         state = .signedOut
     }
 }

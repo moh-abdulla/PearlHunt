@@ -29,6 +29,7 @@ struct Booking: Identifiable, Codable, Hashable {
     var promotedFromWaitlist: Bool?
     var rescheduledAt: Date?
     var depositAmount: Double?          // pay at venue: the 50% paid by card when booking
+    var moveResponse: MoveResponse?     // set to waiting when the provider moves the session (F2)
 
     var dateText: String {
         startDate.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
@@ -61,6 +62,15 @@ struct Booking: Identifiable, Codable, Hashable {
     // the rest that's paid at the venue on the day
     var amountDueAtVenue: Double {
         paymentMethod == .payAtVenue ? max(0, totalPrice - amountPaid) : 0
+    }
+
+    var hasEnded: Bool {
+        endDate <= .now
+    }
+
+    // the provider moved the session and the explorer hasn't answered yet
+    var needsMoveAnswer: Bool {
+        status == .confirmed && moveResponse == .waiting && startDate > .now
     }
 
     // the free cancellation hour counts from here
