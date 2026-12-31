@@ -102,7 +102,9 @@ struct AdminAuditLogView: View {
                     Text("Saving…").font(.phCaption).foregroundStyle(Color.phInk2)
                 }
             }
-            .frame(width: 64, alignment: .leading)
+            // Sized to its text so "8:35 PM" stays on one line (a fixed width cut off the "M").
+            .fixedSize(horizontal: true, vertical: false)
+            .frame(minWidth: 64, alignment: .leading)
 
             VStack(alignment: .leading, spacing: 4) {
                 Label(entry.title, systemImage: entry.action?.systemImage ?? "doc.text")

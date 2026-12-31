@@ -2,8 +2,8 @@ import SwiftUI
 import FirebaseFirestore
 
 /// F9 · Admin Approval, Moderation & User Management — Home tab (Dashboard).
-/// Counts are read with cheap count queries (1 read per 1,000 documents), once when the
-/// tab opens and on pull to refresh, so the dashboard doesn't use up the Firebase quota.
+/// Counts are read with cheap count queries (1 read per 1,000 documents), each time the
+/// dashboard shows and on pull to refresh, so the dashboard doesn't use up the Firebase quota.
 struct AdminHomeView: View {
     @Environment(SessionStore.self) private var session
     @Environment(ReviewsStore.self) private var reviewsStore
@@ -103,7 +103,8 @@ struct AdminHomeView: View {
             }
             .phScreenBackground()
             .toolbar(.hidden, for: .navigationBar)
-            .task { if !loaded { await load() } }
+            // Runs again when the admin comes back from a queue, so counts match what they just did.
+            .task { if !isLoading { await load() } }
             .refreshable { await load() }
         }
         .tint(.phBrand)
