@@ -5,6 +5,9 @@ struct HobbyLogHomeView: View {
     @Environment(SessionStore.self) private var session
     @State private var viewModel = HobbyLogViewModel()
     @State private var showNewEntry = false
+    @State private var openEntry: HobbyEntry?
+    // what was tapped on the open entry, done once its sheet has closed
+    @State private var actionAfterClose: EntryAction?
     @State private var entryToEdit: HobbyEntry?
     @State private var entryToDelete: HobbyEntry?
     @State private var selectedBadge: AchievementBadge?
@@ -20,6 +23,12 @@ struct HobbyLogHomeView: View {
                     StatBox(value: viewModel.totalCount, label: "Experiences")
                     StatBox(value: viewModel.categoryCount, label: "Categories")
                     StatBox(value: viewModel.weekStreak, label: "Week streak")
+                }
+
+                if viewModel.bestWeekStreak > viewModel.weekStreak {
+                    Label("Best streak: \(viewModel.bestWeekStreak) \(viewModel.bestWeekStreak == 1 ? "week" : "weeks")", systemImage: "flame")
+                        .font(.phFootnote)
+                        .foregroundStyle(Color.phInk2)
                 }
 
                 badgesSection
@@ -64,18 +73,21 @@ struct HobbyLogHomeView: View {
                         .frame(maxWidth: .infinity)
                         .padding(.top, PHSpacing.xl)
                 } else if viewModel.entries.isEmpty {
-                    EmptyStateView(systemImage: "book.closed",
-                                   title: "No entries yet",
-                                   message: "Log an activity you did to start your hobby journey.",
-                                   actionTitle: "Add an entry") {
-                        showNewEntry = true
+                    // if loading failed the error above says so, it doesn't mean the log is empty
+                    if viewModel.errorMessage == nil {
+                        EmptyStateView(systemImage: "book.closed",
+                                       title: "No entries yet",
+                                       message: "Log an activity you did to start your hobby journey.",
+                                       actionTitle: "Add an entry") {
+                            showNewEntry = true
+                        }
                     }
                 } else if viewModel.filteredEntries.isEmpty {
                     EmptyStateView(systemImage: "line.3.horizontal.decrease.circle",
                                    title: "Nothing here",
                                    message: "No entries match these filters. Try a different date or category.")
                 } else {
-                    Text("Press and hold an entry to edit or delete it.")
+                    Text("Tap an entry to open it, or press and hold to edit or delete it.")
                         .font(.phCaption)
                         .foregroundStyle(Color.phInk3)
 
@@ -83,15 +95,20 @@ struct HobbyLogHomeView: View {
                         VStack(alignment: .leading, spacing: PHSpacing.s) {
                             Text(section.title).phOverline()
                             ForEach(section.entries) { entry in
-                                EntryCard(entry: entry)
-                                    .contextMenu {
-                                        Button("Edit", systemImage: "pencil") {
-                                            entryToEdit = entry
-                                        }
-                                        Button("Delete", systemImage: "trash", role: .destructive) {
-                                            entryToDelete = entry
-                                        }
+                                Button {
+                                    openEntry = entry
+                                } label: {
+                                    EntryCard(entry: entry)
+                                }
+                                .buttonStyle(.plain)
+                                .contextMenu {
+                                    Button("Edit", systemImage: "pencil") {
+                                        entryToEdit = entry
                                     }
+                                    Button("Delete", systemImage: "trash", role: .destructive) {
+                                        entryToDelete = entry
+                                    }
+                                }
                             }
                         }
                     }
@@ -129,7 +146,14 @@ struct HobbyLogHomeView: View {
         .sheet(item: $entryToEdit) { entry in
             NewEntryView(editing: entry) { updated in
                 viewModel.update(updated)
+                // a new category or date can earn a badge too
+                Task { await viewModel.checkBadges(userId: session.currentUser?.id) }
             }
+        }
+        .sheet(item: $openEntry, onDismiss: runActionAfterClose) { entry in
+            EntryDetailView(entry: entry,
+                            onEdit: { actionAfterClose = .edit(entry) },
+                            onDelete: { actionAfterClose = .delete(entry) })
         }
         .confirmationDialog("Delete this entry?",
                             isPresented: Binding(get: { entryToDelete != nil },
@@ -151,6 +175,16 @@ struct HobbyLogHomeView: View {
             NewBadgesSheet(badges: viewModel.newBadges)
         }
         .task { await viewModel.load(userId: session.currentUser?.id) }
+    }
+
+    // only one sheet can be open at a time, so edit and delete wait for the entry's sheet to close
+    private func runActionAfterClose() {
+        switch actionAfterClose {
+        case .edit(let entry): entryToEdit = entry
+        case .delete(let entry): entryToDelete = entry
+        case nil: break
+        }
+        actionAfterClose = nil
     }
 
     // the earned badges are in color, locked ones in grey. tap one to see how to earn it
@@ -178,6 +212,11 @@ struct HobbyLogHomeView: View {
             .scrollClipDisabled()
         }
     }
+}
+
+private enum EntryAction {
+    case edit(HobbyEntry)
+    case delete(HobbyEntry)
 }
 
 private struct StatBox: View {

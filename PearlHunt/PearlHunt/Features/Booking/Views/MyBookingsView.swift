@@ -36,10 +36,13 @@ struct MyBookingsView: View {
                         ProgressView()
                             .padding(.top, PHSpacing.xxl)
                     } else if viewModel.visibleBookings.isEmpty {
-                        EmptyStateView(systemImage: viewModel.selectedTab.emptyIcon,
-                                       title: viewModel.selectedTab.emptyTitle,
-                                       message: viewModel.selectedTab.emptyMessage)
-                            .padding(.top, PHSpacing.xxl)
+                        // if loading failed the error above says so, it doesn't mean there are no bookings
+                        if viewModel.errorMessage == nil {
+                            EmptyStateView(systemImage: viewModel.selectedTab.emptyIcon,
+                                           title: viewModel.selectedTab.emptyTitle,
+                                           message: viewModel.selectedTab.emptyMessage)
+                                .padding(.top, PHSpacing.xxl)
+                        }
                     } else {
                         ForEach(viewModel.visibleBookings) { booking in
                             MyBookingCard(booking: booking,
@@ -47,6 +50,7 @@ struct MyBookingsView: View {
                                           onView: { bookingToView = booking },
                                           onReschedule: { bookingToReschedule = booking },
                                           onCancel: { Task { await viewModel.cancel(booking) } },
+                                          onKeepNewTime: { Task { await viewModel.acceptMovedTime(booking) } },
                                           onLeaveWaitlist: { Task { await viewModel.leaveWaitlist(booking) } },
                                           onBookAgain: { bookAgainId = booking.activityId },
                                           isLogged: viewModel.loggedBookingIds.contains(booking.id ?? ""),
@@ -118,6 +122,7 @@ struct MyBookingCard: View {
     var onReschedule: () -> Void = {}
     // these run after the user confirms in the popup
     var onCancel: () -> Void = {}
+    var onKeepNewTime: () -> Void = {}
     var onLeaveWaitlist: () -> Void = {}
     var onBookAgain: () -> Void = {}
     var isLogged = false
@@ -144,6 +149,11 @@ struct MyBookingCard: View {
                     Text(detailText)
                         .font(.phFootnote)
                         .foregroundStyle(Color.phInk2)
+                    if let changeText {
+                        Text(changeText)
+                            .font(.phCaption)
+                            .foregroundStyle(Color.phInk3)
+                    }
                 }
 
                 Spacer(minLength: 0)
@@ -171,11 +181,25 @@ struct MyBookingCard: View {
         if booking.status == .cancelled, let refund = booking.refundAmount, refund > 0 {
             return "\(booking.peopleText) · Refunded \(refund.bhdText)"
         }
-        if booking.promotedFromWaitlist == true {
-            return "\(booking.peopleText) · Ref \(booking.reference) · Off the waitlist"
-        }
         let payment = booking.paymentStatus == .depositPaid ? "Deposit paid" : booking.paymentMethod.label
         return "\(booking.peopleText) · Ref \(booking.reference) · \(payment)"
+    }
+
+    // a small line for bookings that were moved or came off the waitlist
+    private var changeText: String? {
+        guard booking.status == .confirmed || booking.status == .attended else { return nil }
+        if let rescheduledAt = booking.rescheduledAt {
+            return "Rescheduled on \(rescheduledAt.dayAndTime24Text)"
+        }
+        return booking.promotedFromWaitlist == true ? "Off the waitlist" : nil
+    }
+
+    // why the buttons on an upcoming booking are off
+    private var limitText: String {
+        if booking.startDate <= .now { return "This session has started." }
+        return canCancel
+            ? "Too close to the start to reschedule. You can still cancel in your free hour."
+            : "Too close to the start to cancel or reschedule."
     }
 
     private var statusTone: TagView.Tone {
@@ -193,6 +217,10 @@ struct MyBookingCard: View {
         switch tab {
         case .upcoming:
             VStack(alignment: .leading, spacing: PHSpacing.xs) {
+                if booking.needsMoveAnswer {
+                    MessageBanner(text: "The provider moved this session to the time above. Keep it, pick another time, or cancel for a full refund.", style: .info)
+                    CardButton(title: "Keep the new time", isPrimary: true, action: onKeepNewTime)
+                }
                 HStack(spacing: PHSpacing.xs) {
                     CardButton(title: "View", action: onView)
                     CardButton(title: "Reschedule", action: onReschedule)
@@ -209,9 +237,7 @@ struct MyBookingCard: View {
                         .opacity(canCancel ? 1 : 0.4)
                 }
                 if !canReschedule {
-                    Text(canCancel
-                         ? "Too close to the start to reschedule. You can still cancel in your free hour."
-                         : "Too close to the start to cancel or reschedule.")
+                    Text(limitText)
                         .font(.phCaption)
                         .foregroundStyle(Color.phInk3)
                 }
@@ -225,11 +251,19 @@ struct MyBookingCard: View {
                     Text("You'll lose your place (#\(booking.waitlistPosition ?? 1)) for \(booking.activityTitle) on \(booking.dateText).")
                 }
         case .past:
-            HStack(spacing: PHSpacing.xs) {
-                CardButton(title: "Rate", isPrimary: true, action: onRate)
-                CardButton(title: isLogged ? "In your log" : "Add to log", action: onAddToLog)
-                    .disabled(isLogged)
-                    .opacity(isLogged ? 0.5 : 1)
+            VStack(alignment: .leading, spacing: PHSpacing.xs) {
+                HStack(spacing: PHSpacing.xs) {
+                    CardButton(title: "View", action: onView)
+                    CardButton(title: "Rate", isPrimary: true, action: onRate)
+                    CardButton(title: isLogged ? "In your log" : "Add to log", action: onAddToLog)
+                        .disabled(isLogged)
+                        .opacity(isLogged ? 0.5 : 1)
+                }
+                if booking.status != .attended {
+                    Text("You can write a review once the provider marks you as attended.")
+                        .font(.phCaption)
+                        .foregroundStyle(Color.phInk3)
+                }
             }
         case .cancelled:
             HStack(spacing: PHSpacing.xs) {

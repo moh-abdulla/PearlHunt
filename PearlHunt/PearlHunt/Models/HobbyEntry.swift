@@ -19,12 +19,23 @@ struct HobbyEntry: Identifiable, Codable, Hashable {
     
     static let categories = ["Pottery", "Painting", "Calligraphy", "Arts & crafts", "Cooking", "Water sports", "Kayaking", "Outdoors"]
     static let notesLimit = 280
+    static let titleLimit = 80
 }
  
 enum EntryVisibility: String, Codable, CaseIterable {
     case everyone
     case friends
     case onlyMe
+ 
+    // the choice saved in Settings > Privacy & visibility (F5) as the default for new entries
+    init?(privacySetting: String) {
+        switch privacySetting {
+        case "Public": self = .everyone
+        case "Friends only": self = .friends
+        case "Private": self = .onlyMe
+        default: return nil
+        }
+    }
  
     var label: String {
         switch self {

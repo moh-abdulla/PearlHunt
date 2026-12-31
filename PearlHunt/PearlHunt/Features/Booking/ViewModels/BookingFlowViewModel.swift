@@ -47,11 +47,20 @@ final class BookingFlowViewModel {
         defer { isLoading = false }
         do {
             activity = try await service.fetchActivity(id: activityId)
+            // the listing was deleted, for example from Book again on an old booking
+            guard activity != nil else {
+                slots = []
+                errorMessage = BookingError.notAvailable.errorDescription
+                return
+            }
             slots = try await service.fetchUpcomingSlots(activityId: activityId)
-            if selectedDay == nil { selectedDay = days.first }
+            // start on the first day, also if the picked day has no times left
+            let pickedDayIsGone = selectedDay.map { !days.contains($0) } ?? true
+            if pickedDayIsGone { selectedDay = days.first }
             // the picked slot may have changed (as an example, maybe it filled up), so refresh it
             if let current = selectedSlot {
                 selectedSlot = slots.first { $0.id == current.id }
+                limitPeople()
             }
         } catch {
             errorMessage = error.localizedDescription
@@ -74,9 +83,21 @@ final class BookingFlowViewModel {
         selectedSlot?.isFull == true
     }
  
+    // the most people you can pick: every spot that's left, the same number the time shows.
+    // on the waitlist it's the size of the session, because a bigger group could never get in
     var maxPeople: Int {
-        if isWaitlist { return 8 }
-        return max(1, min(selectedSlot?.spotsLeft ?? 1, 8))
+        guard let slot = selectedSlot else { return 1 }
+        return max(1, slot.isFull ? slot.capacity : slot.spotsLeft)
+    }
+
+    // brings the number of people down if the picked time has less room
+    private func limitPeople() {
+        people = min(max(1, people), maxPeople)
+    }
+
+    // the activity was archived or is waiting for approval, so it can't be booked now
+    var isUnavailable: Bool {
+        activity?.isBookable == false
     }
  
     var totalPrice: Double {
@@ -121,13 +142,19 @@ final class BookingFlowViewModel {
         if let slot = selectedSlot, !Calendar.current.isDate(slot.startDate, inSameDayAs: day) {
             selectedSlot = nil
         }
+        errorMessage = nil
     }
  
     func select(_ slot: TimeSlot) {
         selectedSlot = slot
-        if !slot.isFull {
-            people = min(people, max(1, slot.spotsLeft))
-        }
+        limitPeople()
+        errorMessage = nil
+    }
+
+    // pull to refresh
+    func refresh() async {
+        errorMessage = nil
+        await load()
     }
  
     var confirmTitle: String {
@@ -195,7 +222,7 @@ final class BookingFlowViewModel {
     }
  
     func validateCard() -> Bool {
-        cardNameError = cardName.trimmingCharacters(in: .whitespaces).isEmpty ? "Enter the name on the card." : nil
+        cardNameError = cardName.contains(where: \.isLetter) ? nil : "Enter the name on the card."
         cardNumberError = cardNumber.filter(\.isNumber).count == 16 ? nil : "Card number must be 16 digits."
         cardExpiryError = isValidExpiry(cardExpiry) ? nil : "Enter a valid expiry date (MM/YY)."
         cardCVVError = cardCVV.count == 3 ? nil : "CVV must be 3 digits."
@@ -208,7 +235,8 @@ final class BookingFlowViewModel {
         guard parts.count == 2, parts[1].count == 2,
               let month = Int(parts[0]), let year = Int(parts[1]),
               (1...12).contains(month) else { return false }
-        let calendar = Calendar.current
+        // card dates are always gregorian, whatever calendar the phone uses
+        let calendar = Calendar(identifier: .gregorian)
         guard let firstOfMonth = calendar.date(from: DateComponents(year: 2000 + year, month: month, day: 1)),
               let endOfMonth = calendar.date(byAdding: .month, value: 1, to: firstOfMonth) else { return false }
         return endOfMonth > .now
@@ -222,7 +250,10 @@ final class BookingFlowViewModel {
             errorMessage = BookingError.notSignedIn.errorDescription
             return
         }
-        guard let activity, let slot = selectedSlot, let slotId = slot.id else { return }
+        guard let activity, let slot = selectedSlot, let slotId = slot.id else {
+            errorMessage = BookingError.alreadyStarted.errorDescription
+            return
+        }
  
         let isCard = paymentMethod == .cardSimulated
         let usesCard = needsCard
@@ -268,7 +299,10 @@ final class BookingFlowViewModel {
             errorMessage = BookingError.notSignedIn.errorDescription
             return
         }
-        guard let activity, let slot = selectedSlot, let slotId = slot.id else { return }
+        guard let activity, let slot = selectedSlot, let slotId = slot.id else {
+            errorMessage = BookingError.alreadyStarted.errorDescription
+            return
+        }
         if needsCard && !validateCard() { return }
  
         isBooking = true
@@ -296,14 +330,20 @@ final class BookingFlowViewModel {
         }
     }
  
-    // you can't book or wait for the same time twice, or book two things at the same time
+    // you can't book or wait for the same time twice, or have two things at the same time.
+    // waitlist places count too, because they can turn into a booking at any moment
     private func problem(with slot: TimeSlot, userId: String) async -> BookingError? {
+        guard !isUnavailable else { return .notAvailable }
+        guard slot.startDate > .now else { return .alreadyStarted }
         let mine = (try? await service.fetchBookings(userId: userId)) ?? []
         if mine.contains(where: { $0.slotId == slot.id && ($0.status == .confirmed || $0.status == .waitlisted) }) {
             return .alreadyOnThisTime
         }
         if let clash = mine.first(where: { $0.status == .confirmed && $0.overlaps(start: slot.startDate, end: slot.endDate) }) {
             return .clash(clash.activityTitle)
+        }
+        if let waiting = mine.first(where: { $0.status == .waitlisted && $0.overlaps(start: slot.startDate, end: slot.endDate) }) {
+            return .waitlistClash(waiting.activityTitle)
         }
         return nil
     }

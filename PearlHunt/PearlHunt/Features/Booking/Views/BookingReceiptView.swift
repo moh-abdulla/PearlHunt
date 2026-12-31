@@ -14,7 +14,8 @@ struct BookingReceiptView: View {
                     header
                 }
                 // the policy goes above the receipt details, so it's on screen without scrolling
-                if booking.status != .cancelled {
+                // it only matters while the booking can still happen
+                if isActive {
                     policy
                 }
                 receipt
@@ -35,6 +36,10 @@ struct BookingReceiptView: View {
                     .background(.bar)
             }
         }
+    }
+
+    private var isActive: Bool {
+        booking.status == .confirmed && !booking.hasEnded
     }
 
     private var isPaid: Bool {
@@ -90,6 +95,9 @@ struct BookingReceiptView: View {
             ReceiptRow(label: "Location", value: booking.location)
             ReceiptRow(label: "Date", value: booking.dateText)
             ReceiptRow(label: "Time", value: booking.timeText)
+            if let rescheduledAt = booking.rescheduledAt {
+                ReceiptRow(label: "Rescheduled", value: rescheduledAt.dayAndTime24Text)
+            }
 
             Divider().overlay(Color.phLine)
             ReceiptRow(label: "\(booking.pricePerPerson.bhdText) × \(booking.peopleText)", value: booking.priceText)

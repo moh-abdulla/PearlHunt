@@ -32,7 +32,7 @@ struct RescheduleView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .phCard()
 
-                MessageBanner(text: "You can reschedule until 48 hours before the start. The price stays the same, and your old spots are offered to that time's waitlist.", style: .info)
+                MessageBanner(text: infoText, style: .info)
 
                 if let error = viewModel.errorMessage {
                     MessageBanner(text: error)
@@ -43,9 +43,12 @@ struct RescheduleView: View {
                         .frame(maxWidth: .infinity)
                         .padding(.top, PHSpacing.xl)
                 } else if viewModel.slots.isEmpty {
-                    EmptyStateView(systemImage: "calendar.badge.exclamationmark",
-                                   title: "No other times",
-                                   message: "The provider hasn't added any other upcoming times for this activity.")
+                    // if loading failed the error above says so
+                    if viewModel.errorMessage == nil {
+                        EmptyStateView(systemImage: "calendar.badge.exclamationmark",
+                                       title: "No other times",
+                                       message: "The provider hasn't added any other upcoming times for this activity.")
+                    }
                 } else {
                     ForEach(viewModel.days, id: \.day) { day in
                         VStack(alignment: .leading, spacing: PHSpacing.s) {
@@ -89,7 +92,17 @@ struct RescheduleView: View {
             Text(viewModel.confirmMessage)
         }
         .task { await viewModel.load() }
-        .refreshable { await viewModel.load() }
+        .refreshable {
+            viewModel.errorMessage = nil
+            await viewModel.load()
+        }
+    }
+
+    private var infoText: String {
+        if viewModel.booking.needsMoveAnswer {
+            return "The provider moved your session, so you can pick another time. The price stays the same."
+        }
+        return "You can reschedule until 2 days before the start. The price stays the same, and your old spots are offered to that time's waitlist."
     }
 }
 
@@ -125,5 +138,6 @@ private struct RescheduleSlotRow: View {
         }
         .buttonStyle(.plain)
         .disabled(!fits)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }

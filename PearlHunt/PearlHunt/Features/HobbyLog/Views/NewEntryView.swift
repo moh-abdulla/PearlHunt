@@ -7,6 +7,7 @@ struct NewEntryView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(SessionStore.self) private var session
     @State private var viewModel: NewEntryViewModel
+    @State private var askToDiscard = false
 
     // a new, empty entry (the + button)
     init(onSave: @escaping (HobbyEntry) -> Void) {
@@ -84,8 +85,14 @@ struct NewEntryView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                        .disabled(viewModel.isSaving)
+                    Button("Cancel") {
+                        if viewModel.hasUnsavedChanges {
+                            askToDiscard = true
+                        } else {
+                            dismiss()
+                        }
+                    }
+                    .disabled(viewModel.isSaving)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     if viewModel.isSaving {
@@ -100,13 +107,24 @@ struct NewEntryView: View {
                             }
                         }
                         .fontWeight(.semibold)
+                        // wait for the photo, so the entry isn't saved without it
+                        .disabled(viewModel.isLoadingPhoto)
                     }
                 }
             }
             .onChange(of: viewModel.photoItem) {
                 Task { await viewModel.loadPhoto() }
             }
-            .interactiveDismissDisabled(viewModel.isSaving)
+            .onChange(of: viewModel.title) { viewModel.titleError = nil }
+            .onChange(of: viewModel.notes) { viewModel.notesError = nil }
+            .task { await viewModel.loadDefaultVisibility(userId: session.currentUser?.id) }
+            .interactiveDismissDisabled(viewModel.isSaving || viewModel.hasUnsavedChanges)
+            .alert("Discard your changes?", isPresented: $askToDiscard) {
+                Button("Keep editing", role: .cancel) {}
+                Button("Discard", role: .destructive) { dismiss() }
+            } message: {
+                Text("What you've added here won't be saved.")
+            }
         }
     }
 
@@ -114,7 +132,9 @@ struct NewEntryView: View {
         VStack(alignment: .leading, spacing: 6) {
             PhotosPicker(selection: $viewModel.photoItem, matching: .images) {
                 ZStack {
-                    if let data = viewModel.photoData, let image = UIImage(data: data) {
+                    if viewModel.isLoadingPhoto {
+                        ProgressView()
+                    } else if let data = viewModel.photoData, let image = UIImage(data: data) {
                         Image(uiImage: image)
                             .resizable()
                             .scaledToFill()
@@ -149,7 +169,7 @@ struct NewEntryView: View {
                         .foregroundStyle(Color.phBrand)
                 }
                 Spacer()
-                if viewModel.photoData != nil || viewModel.existingPhotoURL != nil {
+                if viewModel.photoItem != nil || viewModel.existingPhotoURL != nil {
                     Button("Remove photo") { viewModel.removePhoto() }
                         .font(.phFootnote)
                         .foregroundStyle(Color.phBrand)
