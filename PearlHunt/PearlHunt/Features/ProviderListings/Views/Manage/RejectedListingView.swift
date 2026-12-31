@@ -64,10 +64,18 @@ struct RejectedListingView: View {
             }
 
             BottomActionBar {
+                // Only once every item the admin asked for is done, so it isn't sent back unchanged.
+                let openItems = (listing.fixItems ?? []).filter { !$0.isDone }.count
+                if listing.status == .rejected && openItems > 0 {
+                    Text(openItems == 1 ? "Fix 1 more item to resubmit." : "Fix \(openItems) more items to resubmit.")
+                        .font(.phFootnote)
+                        .foregroundStyle(Color.phInk2)
+                        .frame(maxWidth: .infinity)
+                }
                 PHButton(listing.status == .pending ? "Sent for review" : "Resubmit for review", isLoading: isSubmitting) {
                     Task { await resubmit(listing) }
                 }
-                .disabled(listing.status != .rejected)
+                .disabled(listing.status != .rejected || openItems > 0)
 
                 NavigationLink(value: ProviderRoute.editListing(listingId, fixItemId: nil)) {
                     Text("Edit listing")

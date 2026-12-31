@@ -28,7 +28,19 @@ struct ListingDatesStep: View {
                     }
                 }
 
+                if model.slotsForSelectedDay.isEmpty {
+                    Text("No sessions on this day yet.")
+                        .font(.phSubhead)
+                        .foregroundStyle(Color.phInk2)
+                }
+
                 PHButton("+ Add time slot", kind: .secondary) { isAddingSlot = true }
+
+                if let problem = model.datesProblem {
+                    Label(problem, systemImage: "exclamationmark.triangle")
+                        .font(.phFootnote)
+                        .foregroundStyle(Color.phBrand)
+                }
             } else {
                 Text("Tap the days your activity runs. Tap a highlighted day again to remove it.")
                     .font(.phSubhead)
@@ -36,10 +48,11 @@ struct ListingDatesStep: View {
             }
         }
         .sheet(isPresented: $isAddingSlot) {
-            TimeSlotSheet(slot: model.suggestedSlot()) { slot, _ in model.addSlot(slot) }
+            TimeSlotSheet(slot: model.suggestedSlot(), otherSlots: model.allSlots) { slot, _ in model.addSlot(slot) }
         }
         .sheet(item: $editingSlot) { slot in
-            TimeSlotSheet(slot: slot, title: "Edit time slot", buttonTitle: "Save slot") { slot, _ in model.updateSlot(slot) }
+            TimeSlotSheet(slot: slot, title: "Edit time slot", buttonTitle: "Save slot",
+                          otherSlots: model.allSlots) { slot, _ in model.updateSlot(slot) }
         }
     }
 }

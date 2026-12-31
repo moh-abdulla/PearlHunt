@@ -5,7 +5,9 @@ import VisionKit
 /// Scan a code: the provider points the camera at the booking reference on the explorer's
 /// booking (e.g. "PH-48213", read as text) or at a QR code holding it, and the explorer is
 /// marked attended.
-/// The simulator has no camera, so there a "Simulate scan" button checks in the next explorer.
+/// When the camera can't read it (glare, a cracked screen, no camera on the simulator) the
+/// provider can type the code instead. On the simulator a "Simulate scan" button also checks in
+/// the next explorer.
 struct QRCheckInView: View {
     let slotId: String
 
@@ -13,10 +15,13 @@ struct QRCheckInView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var result: CheckInResult?
     @State private var isChecking = false
+    @State private var typedCode = ""
+    @FocusState private var isTyping: Bool
 
     enum CheckInResult: Equatable {
         case success(SlotBooking)
         case notFound(String)
+        case tooEarly(opensAt: Date)
     }
 
     private var canUseCamera: Bool {
@@ -43,12 +48,19 @@ struct QRCheckInView: View {
             if let result {
                 resultCard(result)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
-                PHButton("Done") { dismiss() }
+                HStack(spacing: PHSpacing.s) {
+                    PHButton("Check in another", kind: .secondary) {
+                        typedCode = ""
+                        self.result = nil
+                    }
+                    PHButton("Done") { dismiss() }
+                }
             } else {
                 Text("Point the camera at the explorer's booking code.")
                     .font(.phSubhead)
                     .foregroundStyle(.white.opacity(0.75))
                     .multilineTextAlignment(.center)
+                manualEntry
                 if !canUseCamera {
                     PHButton("Simulate scan", kind: .secondary, isLoading: isChecking) {
                         Task { await simulateScan() }
@@ -64,6 +76,47 @@ struct QRCheckInView: View {
             if case .success = new { return true }
             return false
         }
+    }
+
+    /// "Can't scan? Type the code": for when the camera can't read the explorer's screen.
+    private var manualEntry: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Can't scan it? Type the booking code")
+                .font(.phCaption)
+                .foregroundStyle(.white.opacity(0.75))
+            HStack(spacing: PHSpacing.xs) {
+                TextField("PH-48213", text: $typedCode)
+                    .font(.phBody)
+                    .foregroundStyle(Color(hex: 0x1E1A18))
+                    .textInputAutocapitalization(.characters)
+                    .autocorrectionDisabled()
+                    .keyboardType(.asciiCapable)
+                    .submitLabel(.done)
+                    .focused($isTyping)
+                    .onSubmit { submitTypedCode() }
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 52)
+                    .background(.white, in: RoundedRectangle(cornerRadius: PHRadius.m, style: .continuous))
+                    .accessibilityLabel("Booking code")
+                PHButton("Check in", isLoading: isChecking) { submitTypedCode() }
+                    .frame(width: 120)
+                    .disabled(Self.normalizedCode(typedCode) == nil)
+            }
+        }
+    }
+
+    private func submitTypedCode() {
+        guard let code = Self.normalizedCode(typedCode) else { return }
+        isTyping = false
+        Task { await checkIn(code) }
+    }
+
+    /// "51016", "ph51016", "PH 51016" and "PH-51016" all become "PH-51016"; anything else is nil.
+    static func normalizedCode(_ text: String) -> String? {
+        let compact = text.uppercased().filter { !$0.isWhitespace && $0 != "-" && $0 != "–" }
+        let digits = compact.hasPrefix("PH") ? String(compact.dropFirst(2)) : compact
+        guard digits.count >= 4, digits.allSatisfy(\.isNumber) else { return nil }
+        return "PH-" + digits
     }
 
     private var scannerFrame: some View {
@@ -119,11 +172,31 @@ struct QRCheckInView: View {
             }
             .padding(PHSpacing.m)
             .background(Color(hex: 0xFBE8EB), in: RoundedRectangle(cornerRadius: PHRadius.m, style: .continuous))
+        case .tooEarly(let opensAt):
+            HStack(spacing: PHSpacing.s) {
+                Image(systemName: "clock")
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(Color(hex: 0x8A5A00))
+                Text("Check-in opens at \(ProviderDateFormat.time(opensAt)), 30 minutes before the start.")
+                    .font(.phHeadline)
+                    .foregroundStyle(Color(hex: 0x1E1A18))
+                Spacer()
+            }
+            .padding(PHSpacing.m)
+            .background(Color(hex: 0xFFF3D6), in: RoundedRectangle(cornerRadius: PHRadius.m, style: .continuous))
         }
     }
 
     private func checkIn(_ code: String) async {
         guard !isChecking, result == nil else { return }
+        // Same rule as ticking people off: not before 30 minutes ahead of the start.
+        if let slot = store.slot(id: slotId) {
+            let opensAt = slot.startDate.addingTimeInterval(-SessionDetailView.checkInWindow)
+            if opensAt > .now {
+                result = .tooEarly(opensAt: opensAt)
+                return
+            }
+        }
         isChecking = true
         defer { isChecking = false }
         if let booking = try? await store.checkIn(reference: code, slotId: slotId) {

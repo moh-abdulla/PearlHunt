@@ -46,9 +46,14 @@ final class ProviderStore {
 
     // MARK: Derived values
 
-    /// Listings shown on the dashboard (archived ones are hidden).
+    /// Listings shown on the dashboard (archived ones are listed separately).
     var visibleListings: [Listing] {
         listings.filter { $0.status != .archived }
+    }
+
+    /// Archived listings, shown at the bottom of the dashboard so they can be restored.
+    var archivedListings: [Listing] {
+        listings.filter { $0.status == .archived }
     }
 
     /// Total people booked into slots that run this week (Monday to Sunday).
@@ -169,6 +174,22 @@ final class ProviderStore {
     // MARK: Listings
 
     /// Saves a new Pending listing and its time slots. It then waits in the admin queue (F10).
+    // MARK: New listing draft
+
+    @ObservationIgnored private var draft: NewListingViewModel?
+
+    /// The half-filled New listing form, kept until it's sent so leaving the screen doesn't lose it.
+    func newListingDraft() -> NewListingViewModel {
+        if let draft { return draft }
+        let fresh = NewListingViewModel()
+        draft = fresh
+        return fresh
+    }
+
+    func clearNewListingDraft() {
+        draft = nil
+    }
+
     func submitNewListing(_ listing: Listing, slots newSlots: [ListingSlot]) async throws {
         var saved = listing
         if isUsingSampleData {
@@ -227,6 +248,12 @@ final class ProviderStore {
     /// Hides a listing from Explorers. Existing bookings stay active.
     func archive(_ listing: Listing) async throws {
         try await setStatus(.archived, for: listing)
+    }
+
+    /// Brings an archived listing back. Providers can't approve their own listings, so it goes
+    /// to the admin queue as Pending, like a resubmission.
+    func restore(_ listing: Listing) async throws {
+        try await resubmit(listing)
     }
 
     /// Sends a rejected listing back to the admin queue after it was fixed.

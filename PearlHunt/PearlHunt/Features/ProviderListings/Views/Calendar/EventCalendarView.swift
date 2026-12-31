@@ -139,7 +139,7 @@ struct EventCalendarView: View {
     private func sessionLink(_ slot: ListingSlot) -> some View {
         if let id = slot.id {
             NavigationLink(value: ProviderRoute.session(id)) {
-                EventSlotCard(slot: slot)
+                EventSlotCard(slot: slot, listingStatus: store.listing(id: slot.activityId)?.status)
             }
             .buttonStyle(.plain)
         }
@@ -174,9 +174,30 @@ struct EventCalendarView: View {
 /// and a capacity bar that fills as people book.
 struct EventSlotCard: View {
     let slot: ListingSlot
+    /// Sessions of a listing that isn't live yet (pending or rejected) are tagged so they don't
+    /// look bookable; sessions that have finished say "Ended".
+    var listingStatus: ListingStatus? = nil
+
+    private var tag: String? {
+        if slot.endDate <= .now { return "Ended" }
+        switch listingStatus {
+        case .pending: return "Awaiting approval"
+        case .rejected: return "Not approved"
+        case .archived: return "Archived"
+        default: return nil
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: PHSpacing.xs) {
+            if let tag {
+                Text(tag)
+                    .font(.phCaption)
+                    .foregroundStyle(Color.phInk2)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(Color.phSand, in: Capsule())
+            }
             HStack {
                 Text(slot.activityTitle)
                     .font(.phHeadline)
@@ -199,6 +220,7 @@ struct EventSlotCard: View {
             CapacityBar(ratio: slot.fillRatio, isFull: slot.isFull)
         }
         .phCard(padding: PHSpacing.m)
+        .opacity(slot.endDate <= .now ? 0.6 : 1)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }

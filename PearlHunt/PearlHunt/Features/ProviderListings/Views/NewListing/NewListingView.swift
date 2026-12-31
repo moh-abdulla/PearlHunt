@@ -5,8 +5,18 @@ import SwiftUI
 /// so it goes to the admin queue (F10).
 struct NewListingView: View {
     @Environment(ProviderStore.self) private var store
+
+    /// The form is kept in the store while it's being filled in, so going Back and opening
+    /// New listing again carries on where the provider left off instead of losing it.
+    var body: some View {
+        NewListingForm(model: store.newListingDraft())
+    }
+}
+
+struct NewListingForm: View {
+    @Environment(ProviderStore.self) private var store
     @Environment(\.dismiss) private var dismiss
-    @State private var model = NewListingViewModel()
+    @Bindable var model: NewListingViewModel
 
     var body: some View {
         VStack(spacing: 0) {
@@ -37,6 +47,11 @@ struct NewListingView: View {
         .navigationTitle("New listing")
         .toolbarTitleDisplayMode(.inlineLarge)
         .toolbar(.hidden, for: .tabBar)
+        // Once it's sent, the next New listing starts empty.
+        .onChange(of: model.step) { _, step in
+            if step == 4 { store.clearNewListingDraft() }
+        }
+
     }
 
     @ViewBuilder
@@ -56,7 +71,10 @@ struct NewListingView: View {
                 }
             }
         default:
-            PHButton("Back to dashboard") { dismiss() }
+            PHButton("Back to dashboard") {
+                store.clearNewListingDraft()
+                dismiss()
+            }
         }
     }
 }
@@ -97,6 +115,14 @@ struct ListingBasicsStep: View {
 
             PHDropdown(label: "Category *", selection: $model.category,
                        options: ActivityCategory.allCases, title: \.rawValue, prompt: "Choose a category")
+
+            // Explorers filter by these, so they're asked for instead of defaulting to Beginner / Indoor.
+            HStack(alignment: .top, spacing: PHSpacing.s) {
+                PHDropdown(label: "Level *", selection: $model.level,
+                           options: DifficultyLevel.allCases, title: \.rawValue, prompt: "Choose")
+                PHDropdown(label: "Setting *", selection: $model.setting,
+                           options: ActivitySetting.allCases, title: \.rawValue, prompt: "Choose")
+            }
 
             PHTextArea(label: "Description *", text: $model.description,
                        prompt: "What will people do and learn?",

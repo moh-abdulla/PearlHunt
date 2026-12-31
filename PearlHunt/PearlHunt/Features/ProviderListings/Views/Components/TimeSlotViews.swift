@@ -51,6 +51,8 @@ struct TimeSlotSheet: View {
     let buttonTitle: String
     /// Shows the "Repeat every Saturday" switch (used when adding slots to a live listing).
     let allowsRepeat: Bool
+    /// The listing's other sessions, so a new or edited one can't overlap them.
+    let otherSlots: [SlotDraft]
     let onSave: (SlotDraft, _ repeatWeekly: Bool) -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -59,17 +61,30 @@ struct TimeSlotSheet: View {
     @State private var repeatWeekly = false
 
     init(slot: SlotDraft, title: String = "Add time slot", buttonTitle: String = "Add slot",
-         allowsRepeat: Bool = false, onSave: @escaping (SlotDraft, _ repeatWeekly: Bool) -> Void) {
+         allowsRepeat: Bool = false, otherSlots: [SlotDraft] = [],
+         onSave: @escaping (SlotDraft, _ repeatWeekly: Bool) -> Void) {
         self.title = title
         self.buttonTitle = buttonTitle
         self.allowsRepeat = allowsRepeat
+        self.otherSlots = otherSlots.filter { $0.id != slot.id }
         self.onSave = onSave
         _slot = State(initialValue: slot)
         _spotsText = State(initialValue: "\(slot.capacity)")
     }
 
     private var spots: Int? { Int(spotsText) }
-    private var isValid: Bool { slot.end > slot.start && (spots ?? 0) > 0 }
+    private var isValid: Bool { problem == nil && (spots ?? 0) > 0 }
+
+    /// Why this slot can't be saved: it ends before it starts, has already started, or overlaps
+    /// another session of the same listing.
+    private var problem: String? {
+        if slot.end <= slot.start { return "The end time must be after the start." }
+        if slot.start <= .now { return "This time has already passed. Pick a later time." }
+        if let clash = otherSlots.first(where: { $0.start < slot.end && slot.start < $0.end }) {
+            return "Overlaps the \(ProviderDateFormat.timeRange(clash.start, clash.end)) session."
+        }
+        return nil
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: PHSpacing.m) {
@@ -82,8 +97,8 @@ struct TimeSlotSheet: View {
                 timeField("Ends", selection: $slot.end)
             }
 
-            if slot.end <= slot.start {
-                Label("The end time must be after the start.", systemImage: "exclamationmark.triangle")
+            if let problem {
+                Label(problem, systemImage: "exclamationmark.triangle")
                     .font(.phFootnote)
                     .foregroundStyle(Color.phBrand)
             }

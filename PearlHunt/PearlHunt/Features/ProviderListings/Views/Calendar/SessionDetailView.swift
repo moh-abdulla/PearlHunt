@@ -16,6 +16,11 @@ struct SessionDetailView: View {
     @State private var toast: String?
     @State private var errorMessage: String?
 
+    /// Check-in opens this long before a session starts.
+    static let checkInWindow: TimeInterval = 30 * 60
+    /// Booked explorers need at least this much warning when a session moves.
+    static let moveNotice: TimeInterval = 2 * 60 * 60
+
     var body: some View {
         Group {
             if let slot = store.slot(id: slotId) {
@@ -66,14 +71,20 @@ struct SessionDetailView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .phCard()
                     } else {
+                        let canMark = slot.startDate.addingTimeInterval(-Self.checkInWindow) <= .now
                         VStack(spacing: 0) {
                             ForEach(Array(bookings.enumerated()), id: \.element.id) { index, booking in
-                                AttendeeRow(booking: booking, colorIndex: index) { attended in
+                                AttendeeRow(booking: booking, colorIndex: index, canMark: canMark) { attended in
                                     Task { await setAttended(booking, attended) }
                                 }
                             }
                         }
                         .phCard(padding: PHSpacing.xxs)
+                        if !canMark {
+                            Label("You can mark people as attended from 30 minutes before the start.", systemImage: "clock")
+                                .font(.phFootnote)
+                                .foregroundStyle(Color.phInk2)
+                        }
                     }
 
                     if !requests.isEmpty {
@@ -113,7 +124,7 @@ struct SessionDetailView: View {
                         QRCheckInView(slotId: slotId)
                     }
                 PHButton("Change time slot", kind: .secondary) {
-                    newStart = moveOptions(for: slot).first ?? slot.startDate
+                    newStart = moveOptions(for: slot).first ?? slot.startDate.addingTimeInterval(24 * 3600)
                     showMoveDialog = true
                 }
             }
@@ -140,29 +151,18 @@ struct SessionDetailView: View {
                 Text("New time")
                     .font(.phCaption)
                     .foregroundStyle(Color.phInk2)
-                Menu {
-                    Picker("New time", selection: $newStart) {
-                        ForEach(moveOptions(for: slot), id: \.self) { option in
-                            Text(ProviderDateFormat.session(option)).tag(option)
-                        }
-                    }
-                } label: {
-                    HStack {
-                        Image(systemName: "clock").foregroundStyle(Color.phInk2)
-                        Text(ProviderDateFormat.session(newStart))
-                            .font(.phBody)
-                            .foregroundStyle(Color.phInk)
-                        Spacer()
-                        Image(systemName: "chevron.down")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(Color.phInk2)
-                    }
-                    .padding(.horizontal, 14)
-                    .frame(minHeight: 52)
+                DatePicker("New time", selection: $newStart,
+                           in: Date.now.addingTimeInterval(Self.moveNotice)...Date.now.addingTimeInterval(60 * 24 * 3600))
+                    .labelsHidden()
+                    .environment(\.locale, Locale(identifier: "en_GB"))
+                    .padding(.horizontal, 10)
+                    .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
                     .overlay(RoundedRectangle(cornerRadius: PHRadius.m, style: .continuous).strokeBorder(Color.phLine))
-                    .contentShape(Rectangle())
+                if let problem = moveProblem(slot) {
+                    Label(problem, systemImage: "exclamationmark.triangle")
+                        .font(.phFootnote)
+                        .foregroundStyle(Color.phBrand)
                 }
-                .buttonStyle(.plain)
             }
             .padding(.top, PHSpacing.xxs)
         } buttons: {
@@ -171,6 +171,7 @@ struct SessionDetailView: View {
                 PHButton("Notify & move", isLoading: isMoving) {
                     Task { await move(slot) }
                 }
+                .disabled(moveProblem(slot) != nil)
             }
         }
     }
@@ -182,17 +183,37 @@ struct SessionDetailView: View {
             : ProviderDateFormat.session(newStart)
     }
 
-    /// Start times on the session's day and the day after, every 30 minutes from 07:00 to 21:00.
-    /// Times that have already passed, and the current time, are left out.
+    /// The first half-hour from 2 hours from now (07:00–21:00, up to two weeks ahead) that doesn't
+    /// clash with this listing's other sessions, offered as the starting choice.
     private func moveOptions(for slot: ListingSlot) -> [Date] {
         let calendar = Calendar.current
-        let day = calendar.startOfDay(for: slot.startDate)
-        return (0...1).flatMap { dayOffset in
+        let day = calendar.startOfDay(for: max(slot.startDate, .now))
+        return (0..<14).flatMap { dayOffset in
             stride(from: 7 * 60, through: 21 * 60, by: 30).compactMap { minutes in
                 calendar.date(byAdding: .minute, value: dayOffset * 24 * 60 + minutes, to: day)
             }
         }
-        .filter { $0 != slot.startDate && $0 > .now }
+        .filter { clash(for: slot, at: $0) == nil && $0 != slot.startDate && $0 >= .now.addingTimeInterval(Self.moveNotice) }
+    }
+
+    /// Another session of the same listing that the moved one would overlap.
+    private func clash(for slot: ListingSlot, at start: Date) -> ListingSlot? {
+        let end = start.addingTimeInterval(slot.endDate.timeIntervalSince(slot.startDate))
+        return store.slots.first {
+            $0.activityId == slot.activityId && $0.id != slot.id && $0.startDate < end && start < $0.endDate
+        }
+    }
+
+    /// Why the chosen time can't be used, shown under the picker.
+    private func moveProblem(_ slot: ListingSlot) -> String? {
+        if newStart == slot.startDate { return "That's the current time. Pick a different one." }
+        if newStart < .now.addingTimeInterval(Self.moveNotice) {
+            return "Pick a time at least 2 hours from now so explorers can see the change."
+        }
+        if let other = clash(for: slot, at: newStart) {
+            return "Clashes with the \(ProviderDateFormat.session(other.startDate)) session."
+        }
+        return nil
     }
 
     // MARK: Actions
@@ -253,6 +274,8 @@ struct SessionDetailView: View {
 struct AttendeeRow: View {
     let booking: SlotBooking
     let colorIndex: Int
+    /// Attendance can only be ticked once the session is about to start.
+    var canMark = true
     let onToggle: (Bool) -> Void
 
     var body: some View {
@@ -287,6 +310,8 @@ struct AttendeeRow: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .disabled(!canMark)
+            .opacity(canMark ? 1 : 0.4)
             .accessibilityLabel(booking.isAttended ? "Attended" : "Mark as attended")
             .accessibilityAddTraits(booking.isAttended ? .isSelected : [])
         }

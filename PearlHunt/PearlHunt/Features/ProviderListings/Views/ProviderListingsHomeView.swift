@@ -65,6 +65,10 @@ struct ProviderListingsHomeView: View {
                             }
                         }
                     }
+
+                    if !store.archivedListings.isEmpty {
+                        ArchivedListingsSection()
+                    }
                 }
                 .padding(.horizontal, PHSpacing.l)
                 .padding(.bottom, PHSpacing.xl)
@@ -156,4 +160,56 @@ enum ProviderRoute: Hashable {
     ProviderListingsHomeView()
         .environment(SessionStore())
         .environment(ProviderStore())
+}
+
+/// "Archived": listings the provider hid, each with Restore (sends it back for review).
+struct ArchivedListingsSection: View {
+    @Environment(ProviderStore.self) private var store
+    @State private var restoringId: String?
+    @State private var errorMessage: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: PHSpacing.s) {
+            Text("Archived")
+                .phOverline()
+                .padding(.top, PHSpacing.s)
+            ForEach(store.archivedListings) { listing in
+                HStack(spacing: PHSpacing.s) {
+                    ListingThumbnail(category: listing.categoryKind, photoURL: listing.photoURLs.first, size: 48)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(listing.title)
+                            .font(.phHeadline)
+                            .foregroundStyle(Color.phInk)
+                            .lineLimit(1)
+                        Text("Hidden from Explorers")
+                            .font(.phFootnote)
+                            .foregroundStyle(Color.phInk2)
+                    }
+                    Spacer()
+                    PHButton("Restore", kind: .secondary, isLoading: restoringId == listing.id) {
+                        Task { await restore(listing) }
+                    }
+                    .frame(width: 112)
+                }
+                .phCard(padding: PHSpacing.s)
+            }
+            Text("Restoring sends the listing to an admin, who makes it live again.")
+                .font(.phFootnote)
+                .foregroundStyle(Color.phInk2)
+            if let errorMessage {
+                MessageBanner(text: errorMessage)
+            }
+        }
+    }
+
+    private func restore(_ listing: Listing) async {
+        restoringId = listing.id
+        defer { restoringId = nil }
+        do {
+            try await store.restore(listing)
+            errorMessage = nil
+        } catch {
+            errorMessage = "Couldn't restore the listing. \(error.localizedDescription)"
+        }
+    }
 }

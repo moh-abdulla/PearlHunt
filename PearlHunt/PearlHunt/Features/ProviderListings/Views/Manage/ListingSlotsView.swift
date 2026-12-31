@@ -83,17 +83,18 @@ struct ListingSlotsView: View {
         .toolbarTitleDisplayMode(.inlineLarge)
         .toolbar(.hidden, for: .tabBar)
         .sheet(isPresented: $isAddingSlot) {
-            TimeSlotSheet(slot: defaultDraft, allowsRepeat: true) { draft, repeatWeekly in
+            TimeSlotSheet(slot: defaultDraft, allowsRepeat: true,
+                          otherSlots: listingSlots.map { SlotDraft(start: $0.startDate, end: $0.endDate, capacity: $0.capacity) }) { draft, repeatWeekly in
                 Task { await add(draft, repeatWeekly: repeatWeekly) }
             }
         }
     }
 
-    /// Suggests 10:00, or one hour after the day's last session so slots don't clash.
+    /// Suggests 10:00, or one hour after the day's last session, never a time that has passed.
     private var defaultDraft: SlotDraft {
-        let tenAM = Calendar.current.date(bySettingHour: 10, minute: 0, second: 0, of: selectedDay) ?? selectedDay
-        let start = daySlots.last.map { $0.endDate.addingTimeInterval(3600) } ?? tenAM
-        return SlotDraft(start: start, end: start.addingTimeInterval(2 * 3600), capacity: listing?.maxGroupSize ?? 8)
+        SlotDraft.suggested(on: selectedDay,
+                            after: daySlots.map { SlotDraft(start: $0.startDate, end: $0.endDate, capacity: $0.capacity) },
+                            capacity: listing?.maxGroupSize ?? 8)
     }
 
     private func add(_ draft: SlotDraft, repeatWeekly: Bool) async {
