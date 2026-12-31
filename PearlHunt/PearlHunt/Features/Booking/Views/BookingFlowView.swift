@@ -26,10 +26,17 @@ struct BookingFlowView: View {
                     ProgressView()
                         .frame(maxWidth: .infinity)
                         .padding(.top, PHSpacing.xxl)
-                } else if viewModel.slots.isEmpty {
+                } else if viewModel.isUnavailable {
                     EmptyStateView(systemImage: "calendar.badge.exclamationmark",
-                                   title: "No upcoming times",
-                                   message: "The provider hasn't added any dates yet. Check back soon.")
+                                   title: "Not taking bookings",
+                                   message: "This activity isn't available to book right now.")
+                } else if viewModel.slots.isEmpty {
+                    // if loading failed the error above says so, and it isn't the provider's fault
+                    if viewModel.errorMessage == nil {
+                        EmptyStateView(systemImage: "calendar.badge.exclamationmark",
+                                       title: "No upcoming times",
+                                       message: "The provider hasn't added any dates yet. Check back soon.")
+                    }
                 } else {
                     Text("Choose a date").phOverline()
                     ScrollView(.horizontal, showsIndicators: false) {
@@ -62,7 +69,7 @@ struct BookingFlowView: View {
         .navigationBarTitleDisplayMode(.inline)
         .safeAreaInset(edge: .bottom) {
             PHButton(viewModel.isWaitlist ? "Continue to waitlist" : "Continue") { showSummary = true }
-                .disabled(viewModel.selectedSlot == nil)
+                .disabled(viewModel.selectedSlot == nil || viewModel.isUnavailable)
                 .padding(.horizontal, PHSpacing.l)
                 .padding(.top, PHSpacing.s)
                 .background(.bar)
@@ -82,7 +89,7 @@ struct BookingFlowView: View {
                 }
             }
         }
-        .refreshable { await viewModel.load() }
+        .refreshable { await viewModel.refresh() }
     }
 }
  
@@ -138,5 +145,6 @@ private struct SlotRow: View {
             )
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
