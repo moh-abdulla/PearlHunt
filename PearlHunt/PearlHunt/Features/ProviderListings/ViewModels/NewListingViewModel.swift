@@ -105,7 +105,7 @@ final class NewListingViewModel {
     var locationError: String? {
         guard locationTouched else { return nil }
         if trimmed(locationText).isEmpty { return "Location is required." }
-        if locationNotFound { return "We couldn't find this place on the map. Add the area, e.g. \"Studio name, Seef\"." }
+        if locationNotFound { return "We couldn't find this place in Bahrain. Add the area, e.g. \"Studio name, Seef\"." }
         return nil
     }
 
@@ -217,11 +217,27 @@ final class NewListingViewModel {
     /// Looks a typed place up in Bahrain. When Maps can't match it, it answers with the whole
     /// country ("Bahrain"); that's treated as not found so the pin isn't dropped in the desert.
     /// "Clay Studio, A'Ali" often isn't on Maps, so the area after the last comma ("A'Ali") is tried next.
+    /// Places that Maps finds only outside Bahrain ("Eiffel Tower, Paris") are refused, otherwise the
+    /// ", Bahrain" search below would drop the pin on some loosely matching place in Bahrain.
     static func findPlace(_ query: String) async -> CLLocationCoordinate2D? {
+        if await isOnlyOutsideBahrain(query) { return nil }
         if let point = await search(query) { return point }
         guard let area = query.split(separator: ",").last.map({ $0.trimmingCharacters(in: .whitespaces) }),
               !area.isEmpty, area != query else { return nil }
         return await search(area)
+    }
+
+    /// True when the typed text (without ", Bahrain") matches places, but none of them are in Bahrain.
+    private static func isOnlyOutsideBahrain(_ query: String) async -> Bool {
+        let request = MKLocalSearch.Request()
+        request.naturalLanguageQuery = query
+        request.region = MKCoordinateRegion(center: .bahrain, span: MKCoordinateSpan(latitudeDelta: 0.6, longitudeDelta: 0.6))
+        let items = (try? await MKLocalSearch(request: request).start().mapItems) ?? []
+        return !items.isEmpty && !items.contains { isInBahrain($0.location.coordinate) }
+    }
+
+    private static func isInBahrain(_ point: CLLocationCoordinate2D) -> Bool {
+        (25.5...26.4).contains(point.latitude) && (50.3...50.85).contains(point.longitude)
     }
 
     private static func search(_ query: String) async -> CLLocationCoordinate2D? {
@@ -234,8 +250,7 @@ final class NewListingViewModel {
         let item = items.first { item in
             let name = (item.name ?? "").trimmingCharacters(in: .whitespaces).lowercased()
             let point = item.location.coordinate
-            return name != "bahrain" && name != "kingdom of bahrain"
-                && (25.5...26.4).contains(point.latitude) && (50.3...50.85).contains(point.longitude)
+            return name != "bahrain" && name != "kingdom of bahrain" && isInBahrain(point)
         }
         return item?.location.coordinate
     }

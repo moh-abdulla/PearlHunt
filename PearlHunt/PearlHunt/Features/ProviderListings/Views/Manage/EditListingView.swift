@@ -238,7 +238,7 @@ struct EditListingView: View {
         // A changed place is looked up again so the map pin and distances move with it.
         if newLocation != updated.locationName {
             guard let point = await NewListingViewModel.findPlace(newLocation) else {
-                errorMessage = "We couldn't find \"\(newLocation)\" on the map. Add the area, e.g. \"Studio name, Seef\"."
+                errorMessage = "We couldn't find \"\(newLocation)\" in Bahrain. Add the area, e.g. \"Studio name, Seef\"."
                 return
             }
             updated.latitude = point.latitude

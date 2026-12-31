@@ -208,8 +208,12 @@ final class ProviderStore {
         } else {
             linked = try await slotService.addSlots(linked)
         }
-        listings.insert(saved, at: 0)
-        slots = (slots + linked).sorted { $0.startDate < $1.startDate }
+        // The Firestore listener may already have delivered the new listing and slots while they
+        // were being saved, so only add the ones that aren't there yet (otherwise they show twice).
+        if !listings.contains(where: { $0.id == saved.id }) { listings.insert(saved, at: 0) }
+        let knownSlotIds = Set(slots.compactMap(\.id))
+        let newSlots = linked.filter { slot in slot.id.map { !knownSlotIds.contains($0) } ?? true }
+        slots = (slots + newSlots).sorted { $0.startDate < $1.startDate }
     }
 
     /// Saves edits to a listing. Changing the title, price or photos of a live listing sends it
