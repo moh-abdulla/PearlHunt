@@ -19,9 +19,6 @@ struct BookingReceiptView: View {
                     policy
                 }
                 receipt
-                if isActive {
-                    checkInCode
-                }
             }
             .padding(PHSpacing.l)
         }
@@ -43,19 +40,6 @@ struct BookingReceiptView: View {
 
     private var isActive: Bool {
         booking.status == .confirmed && !booking.hasEnded
-    }
-
-    // the provider scans this with Scan booking QR on the session's screen (F2)
-    private var checkInCode: some View {
-        VStack(spacing: PHSpacing.s) {
-            Text("Check-in code").phOverline()
-            BookingQRCode(reference: booking.reference)
-            Text("Show this to the provider when you arrive.")
-                .font(.phFootnote)
-                .foregroundStyle(Color.phInk2)
-        }
-        .frame(maxWidth: .infinity)
-        .phCard()
     }
 
     private var isPaid: Bool {
