@@ -99,7 +99,7 @@ struct BookingSummaryView: View {
             }
             .padding(.horizontal, PHSpacing.l)
             .padding(.top, PHSpacing.s)
-            .background(.bar)
+            .background(Color.phBackground)
         }
         .confirmBookingAlert(isPresented: $askToConfirm, viewModel: viewModel) {
             Task {

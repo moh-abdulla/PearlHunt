@@ -113,7 +113,7 @@ struct HostEventDetailView: View {
                 }
                 .padding(.horizontal, PHSpacing.l)
                 .padding(.vertical, PHSpacing.s)
-                .background(.bar)
+                .background(Color.phBackground)
             }
         }
         .navigationDestination(item: $chat) { ChatView(conversation: $0) }

@@ -271,7 +271,7 @@ struct CommunityEventDetailView: View {
             }
             .padding(.horizontal, PHSpacing.l)
             .padding(.vertical, PHSpacing.s)
-            .background(.bar)
+            .background(Color.phBackground)
         }
         .confirmationDialog("Leave “\(event.title)”?", isPresented: $confirmLeave, titleVisibility: .visible) {
             Button("Leave event", role: .destructive) { leave() }

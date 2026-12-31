@@ -136,7 +136,7 @@ struct AdminUsersView: View {
             }
             .phScreenBackground()
             .navigationTitle("Users")
-            .searchable(text: $search, prompt: "Search by name, username or email")
+            .searchable(text: $search, prompt: "Search users")
             .task { if !loaded { await load() } }
             .refreshable { await load() }
         }

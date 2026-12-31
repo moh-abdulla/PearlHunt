@@ -49,7 +49,7 @@ struct WaitlistJoinedView: View {
             PHButton(finishTitle) { onDone() }
                 .padding(.horizontal, PHSpacing.l)
                 .padding(.top, PHSpacing.s)
-                .background(.bar)
+                .background(Color.phBackground)
         }
     }
 

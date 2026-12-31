@@ -174,7 +174,7 @@ struct AdminApplicationDetailView: View {
             .disabled(isSaving)
             .padding(.horizontal, PHSpacing.l)
             .padding(.vertical, PHSpacing.s)
-            .background(.bar)
+            .background(Color.phBackground)
         }
         .sheet(isPresented: $showReject) {
             AdminReasonSheet(title: "Reject account",

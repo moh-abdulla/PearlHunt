@@ -488,7 +488,7 @@ struct AdminReportDetailView: View {
                 .disabled(trimmed.isEmpty || isSaving)
                 .padding(.horizontal, PHSpacing.l)
                 .padding(.vertical, PHSpacing.s)
-                .background(.bar)
+                .background(Color.phBackground)
         }
     }
 

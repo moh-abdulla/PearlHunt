@@ -20,6 +20,8 @@ struct ActivityDetailView: View {
             }
         }
         .phScreenBackground()
+        // No text fields here: a keyboard left open by Search mustn't squash the page (seen on iPad landscape).
+        .ignoresSafeArea(.keyboard)
         .toolbar(.hidden, for: .tabBar)
         .navigationBarTitleDisplayMode(.inline)
         // Load this activity's reviews (F7) so the rating matches the Reviews screen.

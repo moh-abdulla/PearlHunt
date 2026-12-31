@@ -72,7 +72,7 @@ struct BookingFlowView: View {
                 .disabled(viewModel.selectedSlot == nil || viewModel.isUnavailable)
                 .padding(.horizontal, PHSpacing.l)
                 .padding(.top, PHSpacing.s)
-                .background(.bar)
+                .background(Color.phBackground)
         }
         .navigationDestination(isPresented: $showSummary) {
             BookingSummaryView(viewModel: viewModel)

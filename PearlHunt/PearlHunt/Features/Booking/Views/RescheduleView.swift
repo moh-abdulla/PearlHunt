@@ -75,7 +75,7 @@ struct RescheduleView: View {
                 .disabled(viewModel.selectedSlot == nil)
                 .padding(.horizontal, PHSpacing.l)
                 .padding(.top, PHSpacing.s)
-                .background(.bar)
+                .background(Color.phBackground)
         }
         .alert("Move your booking?", isPresented: $askToConfirm) {
             Button("Go back", role: .cancel) {}
