@@ -469,6 +469,7 @@ struct ChatView: View {
                             },
                             
                             onVote: message.isDeleted ? nil : { (option: Int) -> Void in
+                                vote(option, on: message)
                             },
                             onSeeVotes: { pollVotesMessage = message },
                             myId: myId
@@ -511,6 +512,11 @@ struct ChatView: View {
                 }
             }
         }
+    }
+
+    /// Records a poll vote (a separate function keeps the long message list quick to type-check).
+    private func vote(_ option: Int, on message: ChatMessage) {
+        Task { await store.vote(option, on: message) }
     }
 
     private func actions(for message: ChatMessage) -> MessageActions? {

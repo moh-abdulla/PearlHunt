@@ -88,11 +88,6 @@ struct ProviderPendingView: View {
                     .padding(PHSpacing.s)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(Color.phSand, in: RoundedRectangle(cornerRadius: PHRadius.s, style: .continuous))
-
-                Button("Log out") { showLogOut = true }
-                    .font(.phCallout)
-                    .foregroundStyle(Color.phInk2)
-                    .frame(maxWidth: .infinity, minHeight: 44)
             }
             .padding(PHSpacing.l)
         }
@@ -102,6 +97,11 @@ struct ProviderPendingView: View {
             VStack(spacing: PHSpacing.xs) {
                 PHButton("Browse as explorer") { isBrowsing = true }
                 PHButton(isRejected ? "Update application" : "Edit application", kind: .secondary) { showEdit = true }
+                // Here rather than at the end of the page, so it's always visible without scrolling.
+                Button("Log out") { showLogOut = true }
+                    .font(.phCallout)
+                    .foregroundStyle(Color.phInk2)
+                    .frame(maxWidth: .infinity, minHeight: 44)
             }
             .padding(.horizontal, PHSpacing.l)
             .padding(.vertical, PHSpacing.xs)

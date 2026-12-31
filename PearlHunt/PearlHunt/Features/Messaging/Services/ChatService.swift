@@ -379,8 +379,13 @@ nonisolated struct ChatService {
             "editedAt": Timestamp(date: .now)
         ], forDocument: conversationRef.collection(ChatCollections.messages).document(message.id))
         // Keep the preview in the messages list up to date.
-        if isLatest {
-            batch.updateData(["lastMessageText": newText], forDocument: conversationRef)
+        var chatFields: [String: Any] = [:]
+        if isLatest { chatFields["lastMessageText"] = newText }
+        // A pinned message shows its text at the top of the chat, so that copy is edited too.
+        if conversation.pinnedMessage?.messageId == message.id { chatFields["pinnedMessage.text"] = newText }
+        if conversation.announcement?.messageId == message.id { chatFields["announcement.text"] = newText }
+        if !chatFields.isEmpty {
+            batch.updateData(chatFields, forDocument: conversationRef)
         }
         try await batch.commit()
     }
