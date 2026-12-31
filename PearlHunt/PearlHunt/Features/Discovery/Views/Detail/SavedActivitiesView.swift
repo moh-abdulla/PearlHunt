@@ -38,14 +38,19 @@ struct SavedActivitiesView: View {
     @ViewBuilder
     private var activities: some View {
         let saved = store.savedListings
-        Text("\(saved.count) saved • you'll get an alert if a saved activity adds new dates or drops in price.")
-            .font(.phFootnote)
-            .foregroundStyle(Color.phInk2)
+        if saved.isEmpty {
+            EmptyStateView(systemImage: "heart", title: "No saved activities yet",
+                           message: "Tap the heart on any activity to save it here.")
+        } else {
+            Text("\(saved.count) saved • you'll get an alert if a saved activity adds new dates or drops in price.")
+                .font(.phFootnote)
+                .foregroundStyle(Color.phInk2)
+        }
 
         ForEach(saved) { listing in
             if let id = listing.id {
                 NavigationLink(value: DiscoveryRoute.detail(id)) {
-                    ActivityRow(listing: listing, trailing: AnyView(
+                    ActivityRow(listing: listing, distance: store.distance(to: listing), trailing: AnyView(
                         HeartButton(isSaved: true) {
                             Task { await store.toggleSaved(listing) }
                         }

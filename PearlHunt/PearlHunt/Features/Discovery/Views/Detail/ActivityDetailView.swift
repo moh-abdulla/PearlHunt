@@ -58,7 +58,7 @@ struct ActivityDetailView: View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: PHSpacing.m) {
-                    ListingBanner(category: listing.categoryKind, photoURL: listing.photoURLs.first)
+                    ListingPhotoGallery(category: listing.categoryKind, photoURLs: listing.photoURLs)
 
                     VStack(alignment: .leading, spacing: PHSpacing.xs) {
                         HStack(spacing: PHSpacing.xs) {
@@ -104,6 +104,8 @@ struct ActivityDetailView: View {
                     Text(listing.description)
                         .font(.phBody)
                         .foregroundStyle(Color.phInk2)
+
+                    NextSessionsSection(listingId: listing.id ?? "")
 
                     ProviderSummaryCard(listing: listing)
 
@@ -325,5 +327,59 @@ struct ReportListingSheet: View {
         } catch {
             errorMessage = "Couldn't send the report. \(error.localizedDescription)"
         }
+    }
+}
+
+/// "Next sessions": the activity's next few dates and times with spots left, so explorers see
+/// when it runs before tapping Book now. "See all dates" opens the booking calendar (F3).
+struct NextSessionsSection: View {
+    let listingId: String
+    @Environment(DiscoveryStore.self) private var store
+
+    var body: some View {
+        let sessions = Array(store.upcomingSlots(for: listingId).sorted { $0.startDate < $1.startDate }.prefix(4))
+
+        VStack(alignment: .leading, spacing: PHSpacing.xs) {
+            Text("Next sessions").font(.phHeadline).foregroundStyle(Color.phInk)
+
+            if sessions.isEmpty {
+                Text("No upcoming sessions yet. Save it to hear when new dates are added.")
+                    .font(.phSubhead)
+                    .foregroundStyle(Color.phInk2)
+            } else {
+                VStack(spacing: 0) {
+                    ForEach(sessions) { slot in
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(ProviderDateFormat.weekdayDate(slot.startDate))
+                                    .font(.phBody)
+                                    .foregroundStyle(Color.phInk)
+                                Text(ProviderDateFormat.timeRange(slot.startDate, slot.endDate))
+                                    .font(.phFootnote)
+                                    .foregroundStyle(Color.phInk2)
+                            }
+                            Spacer()
+                            Text(slot.isFull ? "Full · waitlist" : (slot.spotsLeft == 1 ? "1 spot left" : "\(slot.spotsLeft) spots left"))
+                                .font(.phFootnote)
+                                .foregroundStyle(slot.isFull ? Color.phWarning : Color.phSuccess)
+                        }
+                        .padding(.vertical, PHSpacing.xs)
+                        .accessibilityElement(children: .combine)
+                        if slot.id != sessions.last?.id { Divider().overlay(Color.phLine) }
+                    }
+                }
+                NavigationLink(value: DiscoveryRoute.booking(listingId)) {
+                    Text("See all dates")
+                        .font(.phSubhead)
+                        .foregroundStyle(Color.phBrand)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+            }
+        }
+        .padding(PHSpacing.m)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.phSurface, in: RoundedRectangle(cornerRadius: PHRadius.l, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: PHRadius.l, style: .continuous).strokeBorder(Color.phLine))
     }
 }

@@ -49,13 +49,19 @@ final class DiscoveryStore {
         if phase != .loaded { phase = .loading }
         do {
             // Listings first: on the very first load this also writes the sample catalog and its sessions.
-            listings = Self.removingDuplicates(try await service.fetchApprovedListings())
+            let fetched = try await service.fetchApprovedListings().map { listing in
+                var listing = listing
+                ExplorerCatalog.applyCurrentDetails(to: &listing)
+                return listing
+            }
+            listings = Self.removingDuplicates(fetched)
             await loadSessions()
             if let uid {
                 savedIds = (try? await service.fetchSavedIds(uid: uid)) ?? savedIds
             }
-            phase = .loaded
+            // Ratings before showing Discover, so "Featured" and "Popular" don't reshuffle a moment later.
             if source == .legacy { await applyLiveRatings() }
+            phase = .loaded
         } catch {
             if listings.isEmpty { phase = .failed }
         }
@@ -80,13 +86,16 @@ final class DiscoveryStore {
     }
 
     /// The same activity can exist twice (a provider's own copy and the sample catalog);
-    /// keep one per title and place, preferring the provider's real listing.
+    /// keep one per title and location, preferring the provider's real listing.
     private static func removingDuplicates(_ listings: [Listing]) -> [Listing] {
         var seen = Set<String>()
         let isCatalog = { (listing: Listing) in listing.id?.hasPrefix(ExplorerCatalog.idPrefix) == true }
         let ordered = listings.filter { !isCatalog($0) } + listings.filter(isCatalog)
         return ordered.filter { listing in
-            let key = "\(listing.title.lowercased())|\(listing.area.lowercased())"
+            // Same title within about a kilometre: the area text can differ ("Seef" vs "Manama")
+            // for the same place, so it isn't used.
+            let place = "\((listing.latitude * 100).rounded())|\((listing.longitude * 100).rounded())"
+            let key = "\(listing.title.lowercased())|\(place)"
             return seen.insert(key).inserted
         }
     }

@@ -171,25 +171,32 @@ struct DiscoveryService {
     /// The live star rating of each listing, worked out from its F7 reviews
     /// (`reviews/{listingId}/entries`). It counts the same reviews as the Reviews screen:
     /// deleted reviews and ratings removed by an admin are left out.
-    /// Uses a count + average aggregation per listing, run in parallel, so each listing costs
-    /// one Firestore read (per 1,000 reviews) instead of one read per review.
+    /// Reads the listing's non-deleted reviews and averages them here. (A Firestore
+    /// average aggregation would be cheaper but needs a composite index on `entries`
+    /// that the project doesn't have, so every card fell back to the sample rating.)
     /// Listings whose reviews couldn't be read are missing from the result.
     func fetchRatings(listingIds: [String]) async -> [String: ListingRating] {
         let reviews = db.collection(FirestoreCollections.reviews)
-        let average = AggregateField.average("rating")
         let queries = listingIds.map { id in
-            (id, reviews.document(id).collection("entries")
-                .whereField("isDeleted", isEqualTo: false)
-                .whereField("ratingRemoved", isEqualTo: false)
-                .aggregate([AggregateField.count(), average]))
+            (id, reviews.document(id).collection("entries").whereField("isDeleted", isEqualTo: false))
         }
         return await withTaskGroup(of: (String, ListingRating)?.self) { group in
             for (id, query) in queries {
                 group.addTask {
-                    guard let snapshot = try? await query.getAggregation(source: .server) else { return nil }
-                    let count = snapshot.count.intValue
-                    let stars = (snapshot.get(average) as? NSNumber)?.doubleValue ?? 0
-                    return (id, ListingRating(average: count == 0 ? 0 : stars, count: count))
+                    let snapshot: QuerySnapshot
+                    do {
+                        snapshot = try await query.getDocuments(source: .server)
+                    } catch {
+                        print("[Discovery] rating for \(id) failed: \(error.localizedDescription)")
+                        return nil
+                    }
+                    let stars = snapshot.documents.compactMap { document -> Double? in
+                        let fields = document.data()
+                        guard fields["ratingRemoved"] as? Bool != true else { return nil }
+                        return (fields["rating"] as? NSNumber)?.doubleValue
+                    }
+                    let average = stars.isEmpty ? 0 : stars.reduce(0, +) / Double(stars.count)
+                    return (id, ListingRating(average: average, count: stars.count))
                 }
             }
             var ratings: [String: ListingRating] = [:]

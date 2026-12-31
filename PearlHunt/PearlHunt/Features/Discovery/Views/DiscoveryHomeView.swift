@@ -7,6 +7,8 @@ import SwiftUI
 struct DiscoveryHomeView: View {
     @Environment(SessionStore.self) private var session
     @Environment(DiscoveryStore.self) private var store
+    /// Only used for the bell's red dot, so it shows when something is actually unread.
+    @State private var notifications = NotificationsStore()
 
     var body: some View {
         NavigationStack {
@@ -17,7 +19,8 @@ struct DiscoveryHomeView: View {
 
                     if store.phase == .failed {
                         failedState
-                    } else if store.listings.isEmpty {
+                    } else if store.listings.isEmpty || store.phase != .loaded {
+                        // Wait for sessions, saved activities and ratings too, so sections don't jump.
                         LoadingCards()
                             .padding(.horizontal, PHSpacing.l)
                     } else {
@@ -31,6 +34,9 @@ struct DiscoveryHomeView: View {
             .refreshable { await store.load(for: session.currentUser) }
             .task {
                 if store.phase == .idle { await store.load(for: session.currentUser) }
+            }
+            .task(id: session.currentUser?.id) {
+                if let uid = session.currentUser?.id { notifications.start(uid: uid) }
             }
             .navigationDestination(for: DiscoveryRoute.self) { $0.destination }
         }
@@ -48,6 +54,10 @@ struct DiscoveryHomeView: View {
             }
             Spacer()
             HStack(spacing: PHSpacing.xs) {
+                // Saved activities are always one tap away here, not only inside "Recommended for you".
+                NavigationLink(value: DiscoveryRoute.saved) {
+                    CircleIconButton(systemImage: store.savedIds.isEmpty ? "heart" : "heart.fill", label: "Saved activities")
+                }
                 NavigationLink(value: DiscoveryRoute.bookings) {
                     CircleIconButton(systemImage: "calendar", label: "My bookings")
                 }
@@ -55,7 +65,9 @@ struct DiscoveryHomeView: View {
                     CircleIconButton(systemImage: "magnifyingglass", label: "Search")
                 }
                 NavigationLink(value: DiscoveryRoute.notifications) {
-                    CircleIconButton(systemImage: "bell", label: "Notifications", showsBadge: true)
+                    CircleIconButton(systemImage: "bell",
+                                     label: notifications.unreadCount > 0 ? "Notifications, \(notifications.unreadCount) new" : "Notifications",
+                                     showsBadge: notifications.unreadCount > 0)
                 }
             }
             .buttonStyle(.plain)
@@ -136,7 +148,7 @@ struct DiscoveryHomeView: View {
     private var weekendItems: [ActivityCarousel.Item] {
         store.thisWeekend.map { entry in
             ActivityCarousel.Item(listing: entry.listing,
-                                  detail: entry.start.formatted(.dateTime.weekday(.abbreviated).hour().minute()))
+                                  detail: "\(entry.start.formatted(.dateTime.weekday(.abbreviated))) \(ProviderDateFormat.time(entry.start))")
         }
     }
 

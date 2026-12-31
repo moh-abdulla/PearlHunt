@@ -9,19 +9,52 @@ struct ActivityCluster: Identifiable {
     var id: String { listings.compactMap(\.id).joined(separator: "|") }
     var single: Listing? { listings.count == 1 ? listings.first : nil }
 
-    /// Groups listings that fall in the same grid cell for the visible map area. The cell size
-    /// follows the zoom level, so clusters split apart as the explorer zooms in.
+    /// Groups listings that would sit on top of each other at the current zoom: anything closer
+    /// than about a pin's width (1/8 of the visible span) joins the same cluster, and clusters that
+    /// end up that close are merged too, so two bubbles never overlap. (A fixed grid split
+    /// neighbours on either side of a grid line into two overlapping bubbles.)
     static func make(from listings: [Listing], in region: MKCoordinateRegion) -> [ActivityCluster] {
-        let cell = max(region.span.latitudeDelta / 7, 0.0005)
-        let groups = Dictionary(grouping: listings) { listing in
-            "\(Int(floor(listing.latitude / cell)))_\(Int(floor(listing.longitude / cell)))"
+        let threshold = max(region.span.latitudeDelta / 8, 0.0005)
+        var groups: [[Listing]] = []
+        var centres: [CLLocationCoordinate2D] = []
+
+        func centre(of members: [Listing]) -> CLLocationCoordinate2D {
+            CLLocationCoordinate2D(latitude: members.map(\.latitude).reduce(0, +) / Double(members.count),
+                                   longitude: members.map(\.longitude).reduce(0, +) / Double(members.count))
         }
-        return groups.values.map { members in
-            let latitude = members.map(\.latitude).reduce(0, +) / Double(members.count)
-            let longitude = members.map(\.longitude).reduce(0, +) / Double(members.count)
-            return ActivityCluster(listings: members, coordinate: CLLocationCoordinate2D(latitude: latitude, longitude: longitude))
+        func isNear(_ a: CLLocationCoordinate2D, _ b: CLLocationCoordinate2D) -> Bool {
+            abs(a.latitude - b.latitude) < threshold && abs(a.longitude - b.longitude) < threshold
         }
-        .sorted { $0.id < $1.id }
+
+        // Sorted first so the same listings always cluster the same way.
+        for listing in listings.sorted(by: { ($0.id ?? "") < ($1.id ?? "") }) {
+            if let index = centres.firstIndex(where: { isNear($0, listing.coordinate) }) {
+                groups[index].append(listing)
+                centres[index] = centre(of: groups[index])
+            } else {
+                groups.append([listing])
+                centres.append(listing.coordinate)
+            }
+        }
+
+        // Moving centres can bring two clusters together; merge until none overlap.
+        var merged = true
+        while merged {
+            merged = false
+            outer: for i in groups.indices {
+                for j in groups.indices where j > i && isNear(centres[i], centres[j]) {
+                    groups[i] += groups[j]
+                    centres[i] = centre(of: groups[i])
+                    groups.remove(at: j)
+                    centres.remove(at: j)
+                    merged = true
+                    break outer
+                }
+            }
+        }
+
+        return zip(groups, centres).map { ActivityCluster(listings: $0, coordinate: $1) }
+            .sorted { $0.id < $1.id }
     }
 
     /// A map region that fits every activity in the cluster.
@@ -165,37 +198,56 @@ struct PinMiniCard: View {
 /// The search field floating over the map.
 struct MapSearchField: View {
     @Binding var text: String
+    var isFocused: FocusState<Bool>.Binding
     let onSubmit: () -> Void
     let onClear: () -> Void
-    @FocusState private var isFocused: Bool
+    var onCancel: () -> Void = {}
 
     var body: some View {
         HStack(spacing: PHSpacing.xs) {
-            Image(systemName: "magnifyingglass").foregroundStyle(Color.phInk2)
-            TextField("Search an area…", text: $text)
-                .font(.phBody)
-                .focused($isFocused)
-                .foregroundStyle(Color.phInk)
-                .submitLabel(.search)
-                .autocorrectionDisabled()
-                .onSubmit(onSubmit)
-            if !text.isEmpty {
-                Button(action: onClear) {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(Color.phInk2)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
+            HStack(spacing: PHSpacing.xs) {
+                Image(systemName: "magnifyingglass").foregroundStyle(Color.phInk2)
+                TextField("Search an area…", text: $text)
+                    .font(.phBody)
+                    .focused(isFocused)
+                    .foregroundStyle(Color.phInk)
+                    .submitLabel(.search)
+                    .autocorrectionDisabled()
+                    .onSubmit(onSubmit)
+                if !text.isEmpty {
+                    Button(action: onClear) {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(Color.phInk2)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("Clear area")
                 }
-                .accessibilityLabel("Clear area")
+            }
+            .padding(.horizontal, 14)
+            .frame(minHeight: 48)
+            // Tapping anywhere on the pill starts typing, not only on the text line.
+            .contentShape(Rectangle())
+            .onTapGesture { isFocused.wrappedValue = true }
+            .background(Color.phSurface, in: RoundedRectangle(cornerRadius: PHRadius.m, style: .continuous))
+            .shadow(color: .black.opacity(0.08), radius: 8, y: 2)
+
+            // A way out of typing without searching (tapping the map works too).
+            if isFocused.wrappedValue {
+                Button("Cancel") {
+                    isFocused.wrappedValue = false
+                    onCancel()
+                }
+                    .font(.phCallout)
+                    .foregroundStyle(Color.phInk)
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 48)
+                    .background(Color.phSurface, in: Capsule())
+                    .shadow(color: .black.opacity(0.08), radius: 8, y: 2)
+                    .transition(.move(edge: .trailing).combined(with: .opacity))
             }
         }
-        .padding(.horizontal, 14)
-        .frame(minHeight: 48)
-        // Tapping anywhere on the pill starts typing, not only on the text line.
-        .contentShape(Rectangle())
-        .onTapGesture { isFocused = true }
-        .background(Color.phSurface, in: RoundedRectangle(cornerRadius: PHRadius.m, style: .continuous))
-        .shadow(color: .black.opacity(0.08), radius: 8, y: 2)
+        .animation(.snappy, value: isFocused.wrappedValue)
     }
 }

@@ -44,7 +44,7 @@ struct DirectionsView: View {
 
     private func map(_ listing: Listing) -> some View {
         Map(initialPosition: .region(fittingRegion(listing))) {
-            if location.isAuthorized {
+            if location.usesGPS {
                 UserAnnotation()
             } else if let origin = location.userCoordinate {
                 Annotation("", coordinate: origin) { ManualLocationDot() }

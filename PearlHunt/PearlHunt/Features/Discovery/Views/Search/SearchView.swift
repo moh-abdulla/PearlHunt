@@ -1,13 +1,15 @@
 import SwiftUI
 
-/// Search: opens with the keyboard ready, recent and popular searches, live results while typing,
-/// then filter and sort chips once the search is submitted.
+/// Search: opens with the keyboard ready, recent and popular searches, and results that update
+/// while typing. The Filters and Sort buttons are always there, before and after searching,
+/// and results look the same while typing and after submitting.
 struct SearchView: View {
     @Environment(DiscoveryStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @State private var model: SearchViewModel
     @State private var showFilters: Bool
     @State private var showSort = false
+    @State private var hasAppeared = false
     @FocusState private var isFieldFocused: Bool
 
     init(category: DiscoverCategory? = nil, opensFilters: Bool = false) {
@@ -23,12 +25,11 @@ struct SearchView: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: PHSpacing.s) {
+                    filterControls
                     if model.query.isEmpty && (isFieldFocused || model.filters.isEmpty) {
                         suggestions
-                    } else if isFieldFocused {
-                        liveResults(results)
                     } else {
-                        submittedResults(results)
+                        resultList(results)
                     }
                 }
                 .padding(.horizontal, PHSpacing.l)
@@ -39,10 +40,19 @@ struct SearchView: View {
         .phScreenBackground()
         .toolbar(.hidden, for: .navigationBar)
         .onAppear {
-            if !showFilters { isFieldFocused = true }
+            // Only on the first visit (not when coming back from a result), and not when saved
+            // filters already have results to show.
+            guard !hasAppeared else { return }
+            hasAppeared = true
+            if !showFilters && model.filters.isEmpty { isFieldFocused = true }
         }
         .sheet(isPresented: $showFilters) {
-            FiltersSheet(filters: model.filters, hasLocation: store.origin != nil) { model.filters = $0 }
+            FiltersSheet(filters: model.filters, hasLocation: store.origin != nil,
+                         areaOptions: SearchFilters.areaOptions(for: store.listings)) { newFilters in
+                model.filters = newFilters
+                // Show the filtered results straight away, not the suggestions.
+                isFieldFocused = false
+            }
         }
         .sheet(isPresented: $showSort) {
             SortSheet(sort: $model.sort)
@@ -152,69 +162,31 @@ struct SearchView: View {
         isFieldFocused = false
     }
 
-    // MARK: Live results (while typing)
+    // MARK: Filters & sort (always shown)
 
     @ViewBuilder
-    private func liveResults(_ results: [Listing]) -> some View {
-        HStack {
-            Text(results.count == 1 ? "1 result" : "\(results.count) results")
-                .font(.phFootnote)
-                .foregroundStyle(Color.phInk2)
-            Spacer()
-            Button("Filters") { showFilters = true }
-                .font(.phCallout)
-                .foregroundStyle(Color.phInk)
-                .padding(.horizontal, 14)
-                .frame(minHeight: 44)
-                .overlay(RoundedRectangle(cornerRadius: PHRadius.s, style: .continuous).strokeBorder(Color.phInk, lineWidth: 1.5))
-        }
-        .padding(.top, PHSpacing.xxs)
-
-        VStack(spacing: 0) {
-            ForEach(results) { listing in
-                NavigationLink(value: DiscoveryRoute.detail(listing.id ?? "")) {
-                    HStack(spacing: PHSpacing.s) {
-                        ListingThumbnail(category: listing.categoryKind, photoURL: listing.photoURLs.first, size: 48)
-                        VStack(alignment: .leading, spacing: 2) {
-                            HighlightedText(text: listing.title, highlight: model.query)
-                                .font(.phHeadline)
-                            Text("\(listing.area) • \(listing.priceText)")
-                                .font(.phFootnote)
-                                .foregroundStyle(Color.phInk2)
-                        }
-                        Spacer()
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(Color.phInk3)
-                    }
-                    .padding(.vertical, PHSpacing.xs)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .simultaneousGesture(TapGesture().onEnded { model.commitSearch() })
-                Divider().overlay(Color.phLine)
-            }
-        }
-    }
-
-    // MARK: Submitted results
-
-    @ViewBuilder
-    private func submittedResults(_ results: [Listing]) -> some View {
+    private var filterControls: some View {
         HStack(spacing: PHSpacing.xs) {
-            Button { showFilters = true } label: {
-                Text(model.filters.isEmpty ? "Filters" : "Filters • \(model.filters.chips.count)")
+            Button {
+                isFieldFocused = false
+                showFilters = true
+            } label: {
+                Label(model.filters.isEmpty ? "Filters" : "Filters • \(model.filters.chips.count)",
+                      systemImage: "line.3.horizontal.decrease")
                     .font(.phCallout)
-                    .foregroundStyle(model.filters.isEmpty ? Color.phInk : .white)
+                    .foregroundStyle(model.filters.isEmpty ? Color.phInk : Color.phBackground)
                     .padding(.horizontal, 16)
                     .frame(minHeight: 44)
                     .background(model.filters.isEmpty ? Color.phSurface : Color.phInk, in: Capsule())
                     .overlay(Capsule().strokeBorder(model.filters.isEmpty ? Color.phLine : .clear))
             }
             .buttonStyle(.plain)
-            Button { showSort = true } label: {
+            Button {
+                isFieldFocused = false
+                showSort = true
+            } label: {
                 HStack(spacing: 4) {
-                    Text("Sort: \(model.sort == .priceLowToHigh ? "Price ↑" : model.sort.rawValue)")
+                    Text("Sort: \(model.sort.shortName)")
                     Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold))
                 }
                 .font(.phCallout)
@@ -226,6 +198,7 @@ struct SearchView: View {
             }
             .buttonStyle(.plain)
         }
+        .padding(.top, PHSpacing.xxs)
 
         let chips = model.filters.chips
         if !chips.isEmpty {
@@ -253,28 +226,42 @@ struct SearchView: View {
             }
             .scrollClipDisabled()
         }
+    }
 
+    // MARK: Results (same rows while typing and after submitting)
+
+    @ViewBuilder
+    private func resultList(_ results: [Listing]) -> some View {
         if results.isEmpty {
             noResults
         } else {
-            ForEach(results) { listing in
-                NavigationLink(value: DiscoveryRoute.detail(listing.id ?? "")) {
-                    ActivityRow(listing: listing, distance: store.distance(to: listing))
-                }
-                .buttonStyle(.plain)
-            }
-
-            Label("Your filters are saved on this phone and applied again when you come back to Search.",
-                  systemImage: "info.circle")
+            Text(results.count == 1 ? "1 result" : "\(results.count) results")
                 .font(.phFootnote)
                 .foregroundStyle(Color.phInk2)
-                .padding(PHSpacing.s)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.phSand, in: RoundedRectangle(cornerRadius: PHRadius.m, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: PHRadius.m, style: .continuous)
-                        .strokeBorder(Color.phLine, style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
-                )
+
+            ForEach(results) { listing in
+                NavigationLink(value: DiscoveryRoute.detail(listing.id ?? "")) {
+                    ActivityRow(listing: listing, distance: store.distance(to: listing),
+                                highlight: model.query.isEmpty ? nil : model.query)
+                }
+                .buttonStyle(.plain)
+                // Opening a result while typing counts as a search, so it goes into Recent searches.
+                .simultaneousGesture(TapGesture().onEnded { model.commitSearch(isFieldFocused ? listing.title : nil) })
+            }
+
+            if !model.filters.isEmpty {
+                Label("Your filters are saved on this phone and applied again when you come back to Search.",
+                      systemImage: "info.circle")
+                    .font(.phFootnote)
+                    .foregroundStyle(Color.phInk2)
+                    .padding(PHSpacing.s)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.phSand, in: RoundedRectangle(cornerRadius: PHRadius.m, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: PHRadius.m, style: .continuous)
+                            .strokeBorder(Color.phLine, style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                    )
+            }
         }
     }
 

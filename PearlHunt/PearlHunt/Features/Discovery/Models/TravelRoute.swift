@@ -68,11 +68,13 @@ struct TravelRoute {
         let time = road / 1000 / speed * 3600
         let heading = compassDirection(from: start, to: end)
         let place = destinationName.isEmpty ? "your destination" : destinationName
+        // The last step is just the final stretch to the door, not a big share of the trip.
+        let lastStretch = min(200, road * 0.1)
         return TravelRoute(
             coordinates: [start, end], distance: road, travelTime: time, name: "",
             steps: [
-                Step(instruction: "Head \(heading) towards \(place)", distance: road * 0.85),
-                Step(instruction: "Arrive at \(place)", distance: road * 0.15)
+                Step(instruction: "Head \(heading) towards \(place)", distance: road - lastStretch),
+                Step(instruction: "Arrive at \(place)", distance: lastStretch)
             ],
             isEstimate: true
         )

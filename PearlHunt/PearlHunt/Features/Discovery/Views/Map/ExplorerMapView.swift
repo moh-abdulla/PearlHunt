@@ -15,6 +15,7 @@ struct ExplorerMapView: View {
     @State private var category: DiscoverCategory?
     @State private var selectedId: String?
     @State private var areaText = ""
+    @FocusState private var isAreaFieldFocused: Bool
     @State private var showSetLocation = false
     @State private var hasCentredOnUser = false
     @State private var showNearList = false
@@ -103,7 +104,7 @@ struct ExplorerMapView: View {
 
     private var map: some View {
         Map(position: $position, interactionModes: needsPrompt ? [] : .all) {
-            if location.isAuthorized {
+            if location.usesGPS {
                 UserAnnotation()
             } else if let place = location.manualPlace {
                 Annotation("", coordinate: place.coordinate) { ManualLocationDot() }
@@ -145,19 +146,37 @@ struct ExplorerMapView: View {
                 || abs(centre.longitude - context.region.center.longitude) > context.region.span.longitudeDelta / 3
             if moved { showSearchThisArea = true }
         }
-        .onTapGesture { selectedId = nil }
+        .onTapGesture {
+            selectedId = nil
+            isAreaFieldFocused = false
+        }
     }
 
     // MARK: Overlays
 
     private var topControls: some View {
         VStack(spacing: PHSpacing.s) {
-            MapSearchField(text: $areaText) {
-                Task { await searchArea() }
-            } onClear: {
-                areaText = ""
-                showNoActivities = false
-                location.setSearchedArea(nil)
+            HStack(spacing: PHSpacing.xs) {
+                MapSearchField(text: $areaText, isFocused: $isAreaFieldFocused) {
+                    isAreaFieldFocused = false
+                    Task { await searchArea() }
+                } onClear: {
+                    areaText = ""
+                    showNoActivities = false
+                    location.setSearchedArea(nil)
+                } onCancel: {
+                    // Put back the area being shown (or nothing), not the half-typed text.
+                    areaText = location.searchedArea.map { $0.name == "This area" ? "" : $0.name } ?? ""
+                }
+                if !isAreaFieldFocused {
+                    // Choose where distances are measured from, even with location on.
+                    Button { showSetLocation = true } label: {
+                        CircleIconButton(systemImage: location.prefersManualPlace ? "mappin.circle.fill" : "mappin.and.ellipse",
+                                         label: "Set location")
+                            .shadow(color: .black.opacity(0.08), radius: 8, y: 2)
+                    }
+                    .buttonStyle(.plain)
+                }
             }
             .padding(.horizontal, PHSpacing.l)
             // The map stays full screen on iPad, but the search field doesn't stretch across it.
@@ -167,7 +186,8 @@ struct ExplorerMapView: View {
                 withAnimation(.snappy) {
                     category = chip
                     selectedId = nil
-                    showNoActivities = false
+                    // Say so when the chosen category has nothing in the part of the map on screen.
+                    checkForActivities(in: region)
                 }
             }
             .frame(maxWidth: PHLayout.readableWidth)
@@ -226,6 +246,8 @@ struct ExplorerMapView: View {
         }
         .padding(.horizontal, PHSpacing.l)
         .padding(.bottom, PHSpacing.s)
+        // On iPad keep the buttons in the same centre column as the search field.
+        .frame(maxWidth: PHLayout.readableWidth)
     }
 
     // MARK: Actions
@@ -239,6 +261,7 @@ struct ExplorerMapView: View {
 
     /// Recentres on the explorer (or their manual area) and lists activities by distance.
     private func nearMe() {
+        isAreaFieldFocused = false
         if location.searchedArea != nil {
             areaText = ""
             location.setSearchedArea(nil)
@@ -256,6 +279,8 @@ struct ExplorerMapView: View {
 
     /// Works out results for the part of the map on screen; distances stay measured from the explorer.
     private func searchThisArea() {
+        isAreaFieldFocused = false
+        areaText = ""   // the typed area no longer describes what's on screen
         resultsCentre = region.center
         showSearchThisArea = false
         selectedId = nil

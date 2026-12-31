@@ -29,7 +29,7 @@ struct ManageListingView: View {
     private func content(_ listing: Listing) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: PHSpacing.m) {
-                ListingBanner(category: listing.categoryKind, photoURL: listing.photoURLs.first)
+                ListingPhotoGallery(category: listing.categoryKind, photoURLs: listing.photoURLs)
 
                 VStack(alignment: .leading, spacing: PHSpacing.xxs) {
                     HStack(alignment: .firstTextBaseline) {

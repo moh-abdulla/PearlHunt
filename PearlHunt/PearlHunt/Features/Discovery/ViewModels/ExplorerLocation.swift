@@ -22,6 +22,9 @@ final class ExplorerLocation: NSObject {
     private(set) var authorization: CLAuthorizationStatus
     private(set) var current: CLLocationCoordinate2D?
     private(set) var manualPlace: Place?
+    /// True when the explorer chose an area by hand on Set location, even with GPS on
+    /// (e.g. planning from home while at work). "Use my current location" turns it off.
+    private(set) var prefersManualPlace: Bool
     /// An area searched on the Map (e.g. "Hawar Islands"); the Map shows results around it until cleared.
     private(set) var searchedArea: Place?
     /// True once the explorer answered our "Allow PearlHunt to use your location?" card.
@@ -34,11 +37,13 @@ final class ExplorerLocation: NSObject {
     private let defaults = UserDefaults.standard
     private let placeKey = "discovery.manualPlace"
     private let answeredKey = "discovery.answeredLocationPrompt"
+    private let prefersManualKey = "discovery.prefersManualPlace"
 
     override init() {
         authorization = manager.authorizationStatus
         hasAnsweredPrompt = defaults.bool(forKey: answeredKey)
         manualPlace = defaults.data(forKey: placeKey).flatMap { try? JSONDecoder().decode(Place.self, from: $0) }
+        prefersManualPlace = defaults.bool(forKey: prefersManualKey)
         super.init()
         manager.delegate = self
         manager.desiredAccuracy = kCLLocationAccuracyHundredMeters
@@ -53,9 +58,16 @@ final class ExplorerLocation: NSObject {
         authorization == .denied || authorization == .restricted
     }
 
-    /// Where the explorer is: GPS first, then the manual area.
+    /// Where the explorer is: the area they picked by hand if they chose one, otherwise GPS,
+    /// otherwise the manual area.
     var userCoordinate: CLLocationCoordinate2D? {
-        (isAuthorized ? current : nil) ?? manualPlace?.coordinate
+        if prefersManualPlace, let manualPlace { return manualPlace.coordinate }
+        return (isAuthorized ? current : nil) ?? manualPlace?.coordinate
+    }
+
+    /// True when the blue GPS dot is the point distances are measured from.
+    var usesGPS: Bool {
+        isAuthorized && !(prefersManualPlace && manualPlace != nil)
     }
 
     /// The point every "X km away" is measured from: where the explorer is (GPS or their set area),
@@ -84,6 +96,15 @@ final class ExplorerLocation: NSObject {
     func setManualPlace(_ place: Place) {
         manualPlace = place
         if let data = try? JSONEncoder().encode(place) { defaults.set(data, forKey: placeKey) }
+        prefersManualPlace = true
+        defaults.set(true, forKey: prefersManualKey)
+        revision += 1
+    }
+
+    /// Goes back to GPS after the explorer had picked an area by hand.
+    func useCurrentLocation() {
+        prefersManualPlace = false
+        defaults.set(false, forKey: prefersManualKey)
         revision += 1
     }
 

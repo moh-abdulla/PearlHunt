@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// Set your location manually: shown when location access is off. The explorer types an
-/// area and picks a suggestion, so the map and distances still work without GPS.
+/// Set your location manually: shown when location access is off, or opened from "Set location"
+/// on the Map. The explorer types an area and picks a suggestion; distances are then measured
+/// from there until they go back to their current location.
 struct SetLocationView: View {
     @Environment(ExplorerLocation.self) private var location
     @Environment(\.dismiss) private var dismiss
@@ -13,8 +14,10 @@ struct SetLocationView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: PHSpacing.m) {
-                Label("Location is off. Enter an area so we can still show activities near you.",
-                      systemImage: "location.slash")
+                Label(location.isAuthorized
+                      ? "Pick an area to measure distances from, e.g. where you'll be that day."
+                      : "Location is off. Enter an area so we can still show activities near you.",
+                      systemImage: location.isAuthorized ? "mappin.and.ellipse" : "location.slash")
                     .fixedSize(horizontal: false, vertical: true)
                     .font(.phSubhead)
                     .foregroundStyle(Color.phInk2)
@@ -90,8 +93,17 @@ struct SetLocationView: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .bottom) {
-            PHButton("Turn on location in Settings", kind: .secondary) {
-                if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+            Group {
+                if location.isAuthorized {
+                    PHButton("Use my current location", kind: .secondary) {
+                        location.useCurrentLocation()
+                        dismiss()
+                    }
+                } else {
+                    PHButton("Turn on location in Settings", kind: .secondary) {
+                        if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                    }
+                }
             }
             .padding(.horizontal, PHSpacing.l)
             .padding(.vertical, PHSpacing.s)

@@ -33,7 +33,7 @@ struct CategoryListView: View {
                     LazyVStack(spacing: PHSpacing.s) {
                         ForEach(results.prefix(visibleCount)) { listing in
                             NavigationLink(value: DiscoveryRoute.detail(listing.id ?? "")) {
-                                ActivityRow(listing: listing)
+                                ActivityRow(listing: listing, distance: store.distance(to: listing))
                             }
                             .buttonStyle(.plain)
                             .onAppear {

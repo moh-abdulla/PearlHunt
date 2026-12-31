@@ -39,8 +39,9 @@ struct NearYouView: View {
                         .font(.phTitle1)
                         .foregroundStyle(Color.phInk)
                     Spacer()
+                    // Goes back to the full map (it used to say "Near me" again, which wasn't clear).
                     Button(action: onShowMap) {
-                        Text("Near me")
+                        Label("Show map", systemImage: "map")
                             .font(.phCallout)
                             .foregroundStyle(.white)
                             .padding(.horizontal, 16)
@@ -48,12 +49,12 @@ struct NearYouView: View {
                             .background(Color(hex: 0x1E1A18), in: Capsule())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("Near me, sorted around your position. Show full map")
+                    .accessibilityLabel("Show full map")
                 }
                 .padding(.top, PHSpacing.s)
 
                 Map(initialPosition: .region(previewRegion), interactionModes: []) {
-                    if location.isAuthorized && location.searchedArea == nil {
+                    if location.usesGPS && location.searchedArea == nil {
                         UserAnnotation()
                     } else {
                         Annotation("", coordinate: origin) { ManualLocationDot() }

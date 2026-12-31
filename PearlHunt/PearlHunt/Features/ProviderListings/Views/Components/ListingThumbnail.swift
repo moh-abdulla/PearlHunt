@@ -55,6 +55,61 @@ struct ListingBanner: View {
     }
 }
 
+/// All of a listing's photos as a swipeable banner with page dots (Activity Detail, Manage listing).
+/// With one photo or none it's the plain `ListingBanner`.
+struct ListingPhotoGallery: View {
+    let category: ActivityCategory
+    let photoURLs: [String]
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @State private var page = 0
+
+    private var height: CGFloat { sizeClass == .regular ? 320 : 170 }
+
+    var body: some View {
+        if photoURLs.count <= 1 {
+            ListingBanner(category: category, photoURL: photoURLs.first)
+        } else {
+            TabView(selection: $page) {
+                ForEach(Array(photoURLs.enumerated()), id: \.offset) { index, url in
+                    Rectangle()
+                        .fill(CategoryGradient(category: category))
+                        .overlay {
+                            ListingPhoto(photoURL: url) {
+                                CategoryIcon(category: category, size: height * 0.58)
+                            }
+                        }
+                        .clipped()
+                        .tag(index)
+                }
+            }
+            .tabViewStyle(.page(indexDisplayMode: .always))
+            .indexViewStyle(.page(backgroundDisplayMode: .always))
+            .frame(height: height)
+            .clipShape(RoundedRectangle(cornerRadius: PHRadius.l, style: .continuous))
+            .overlay(alignment: .topTrailing) {
+                Text("\(page + 1) / \(photoURLs.count)")
+                    .font(.phCaption.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, PHSpacing.xs)
+                    .padding(.vertical, PHSpacing.xxs)
+                    .background(.black.opacity(0.45), in: Capsule())
+                    .padding(PHSpacing.s)
+                    .accessibilityHidden(true)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Photo \(page + 1) of \(photoURLs.count)")
+            .accessibilityHint("Swipe left or right for more photos")
+            .accessibilityAdjustableAction { direction in
+                switch direction {
+                case .increment: page = min(page + 1, photoURLs.count - 1)
+                case .decrement: page = max(page - 1, 0)
+                @unknown default: break
+                }
+            }
+        }
+    }
+}
+
 /// A listing photo that fills its frame. Uploaded photos are web URLs (Cloudinary); the sample
 /// catalog's photos ship inside the app as "asset:<image name>", so Discover works offline too.
 struct ListingPhoto<Placeholder: View>: View {

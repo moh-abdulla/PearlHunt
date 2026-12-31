@@ -121,7 +121,7 @@ enum ExplorerCatalog {
               description: "Spot planets through a telescope, learn the stars Bahraini sailors used to navigate and share karak by the campfire."),
         Entry(slug: "tree-of-life-walk", title: "Tree of Life Sunrise Walk", category: .outdoors, provider: "Heritage Trails BH",
               bio: "Local guides telling the stories behind Bahrain's landmarks.",
-              location: "Shajarat al-Hayat, Southern Governorate", latitude: 25.9940, longitude: 50.5833,
+              location: "Shajarat al-Hayat, Jebel Dukhan", latitude: 25.9940, longitude: 50.5833,
               price: 9, rating: 4.6, reviews: 24, bookings: 70, difficulty: .beginner, minutes: 90, groupSize: 14,
               setting: .outdoor, weekdays: [6, 7],
               times: [], weekendTimes: ["06:00", "16:30"],
@@ -164,7 +164,7 @@ enum ExplorerCatalog {
         Entry(slug: "kitesurfing-for-beginners", title: "Kitesurfing for Beginners", category: .waterSports, provider: "Zallaq Kite School",
               bio: "IKO-certified instructors on Bahrain's windiest beach.",
               location: "Zallaq Beach, Zallaq", latitude: 26.0480, longitude: 50.4800,
-              price: 45, rating: 4.7, reviews: 14, bookings: 33, difficulty: .advanced, minutes: 180, groupSize: 4,
+              price: 45, rating: 4.7, reviews: 14, bookings: 33, difficulty: .beginner, minutes: 180, groupSize: 4,
               setting: .outdoor, weekdays: [3, 6, 7],
               times: ["09:00", "13:00"], weekendTimes: ["09:00", "13:30"],
               description: "Learn to fly a trainer kite on the sand, then get towed through the shallow lagoon in a harness."),
@@ -265,6 +265,18 @@ enum ExplorerCatalog {
         let share: Double = daysAway < 7 ? 0.6 : daysAway < 21 ? 0.35 : 0.15
         let booked = Int((Double(capacity) * share).rounded()) + roll % 3 - (weekend ? 0 : 1)
         return min(capacity - 1, max(0, booked))
+    }
+
+    /// Puts the file's place and level back on a sample activity loaded from Firestore. The
+    /// catalog is only written to Firestore once, so later corrections here (e.g. Kitesurfing
+    /// for Beginners being Beginner, not Advanced) wouldn't reach existing copies otherwise.
+    static func applyCurrentDetails(to listing: inout Listing) {
+        guard let id = listing.id, id.hasPrefix(idPrefix),
+              let entry = entries.first(where: { idPrefix + $0.slug == id }) else { return }
+        listing.locationName = entry.location
+        listing.latitude = entry.latitude
+        listing.longitude = entry.longitude
+        listing.difficulty = entry.difficulty.rawValue
     }
 
     static func make() -> Bundle {

@@ -13,7 +13,8 @@ struct FeaturedActivityCard: View {
             .overlay(alignment: .topLeading) {
                 Label("Featured today", systemImage: "sparkles")
                     .font(.phCaption)
-                    .foregroundStyle(Color.phInk)
+                    // Fixed dark text: the pill stays white in dark mode too, so phInk (light there) would vanish.
+                    .foregroundStyle(Color(hex: 0x1E1A18))
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
                     .background(.white, in: Capsule())

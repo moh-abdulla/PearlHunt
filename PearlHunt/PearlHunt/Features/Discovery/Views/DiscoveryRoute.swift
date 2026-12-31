@@ -43,8 +43,8 @@ enum DiscoveryRoute: Hashable {
         case .planOuting:
             PlanOutingView()
         case .notifications:
-            PlaceholderContent(systemImage: "bell")
-                .navigationTitle("Notifications")
+            // F5's inbox (Hadi): the same notifications as the bell on the Profile tab.
+            NotificationsInboxView()
         case .bookings:
             // F3 (Booking, Mohamed) which has upcoming, waitlist, past and cancelled, with reschedule and cancel.
             MyBookingsView()

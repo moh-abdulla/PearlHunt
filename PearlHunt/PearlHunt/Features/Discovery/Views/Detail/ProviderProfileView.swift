@@ -52,7 +52,7 @@ struct ProviderProfileView: View {
                     ForEach(activities) { listing in
                         if let id = listing.id {
                             NavigationLink(value: DiscoveryRoute.detail(id)) {
-                                ActivityRow(listing: listing)
+                                ActivityRow(listing: listing, distance: store.distance(to: listing))
                             }
                             .buttonStyle(.plain)
                         }
