@@ -104,7 +104,10 @@ struct LikedPostsView: View {
                 .accessibilityLabel("Unlike")
                 .accessibilityHint("Removes this post from your liked posts")
                 Spacer()
-                Text("\(post.likedBy.isEmpty ? post.likes : post.likedBy.count) like\((post.likedBy.isEmpty ? post.likes : post.likedBy.count) == 1 ? "" : "s")")
+                // Likes are counted in the post's likes subcollection, so the saved number can be 0;
+                // every post here has at least my like.
+                let likes = max(post.likedBy.isEmpty ? post.likes : post.likedBy.count, 1)
+                Text("\(likes) like\(likes == 1 ? "" : "s")")
                     .font(.phFootnote).foregroundStyle(Color.phInk2)
             }
         }

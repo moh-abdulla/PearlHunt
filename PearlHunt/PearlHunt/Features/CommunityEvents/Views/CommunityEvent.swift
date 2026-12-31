@@ -157,7 +157,8 @@ struct CommunityEventService {
     func create(_ draft: CommunityEventDraft, photo: UIImage?, hostId: String, hostName: String,
                 community: String = "") async throws {
         let photoURL = try await upload(photo)
-        try await events.document().setData([
+        let ref = events.document()
+        try await ref.setData([
             "title": draft.trimmedTitle,
             "organizerId": hostId,
             "organizerName": hostName,
@@ -176,6 +177,11 @@ struct CommunityEventService {
             "attendeeNames": [String: String](),
             "createdAt": Timestamp(date: .now)
         ])
+        // The event chat is made now (host only), so people who join are added to it straight
+        // away and "Open event chat" works before the host has opened it themselves.
+        _ = try? await ChatService().createEventChat(
+            event: ChatEventInfo(eventId: ref.documentID, title: draft.trimmedTitle),
+            hostId: hostId, hostName: hostName)
     }
 
     /// Edits an event and sends it back to the admin to check again.

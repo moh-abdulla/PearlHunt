@@ -100,6 +100,15 @@ final class ChatStore {
         }
     }
 
+    /// A new 1-to-1 chat only exists in Firestore once the first message is sent. The listeners
+    /// started before that were refused (no permission yet), so they're started again here,
+    /// otherwise the first message wouldn't show until the chat is reopened.
+    private func restartListenersAfterFirstMessage() {
+        guard messages.isEmpty, let myId else { return }
+        stop()
+        start(myId: myId)
+    }
+
     func stop() {
         messagesListener?.remove()
         messagesListener = nil
@@ -235,6 +244,7 @@ final class ChatStore {
         do {
             try await service.sendText(trimmed, in: conversation, senderId: senderId, senderName: senderName,
                                        replyTo: reply, mentions: Array(mentions), mentionsEveryone: everyone)
+            restartListenersAfterFirstMessage()
             await notifyMentions(Array(mentions), everyone: everyone, senderId: senderId,
                                  senderName: senderName, text: trimmed)
             return true
@@ -352,6 +362,7 @@ final class ChatStore {
                                                 uploadPreset: CloudinaryConfig.uploadPreset)
             try await service.sendPhoto(url: url, in: conversation, senderId: senderId,
                                         senderName: senderName, replyTo: reply)
+            restartListenersAfterFirstMessage()
         } catch {
             errorMessage = error.localizedDescription
         }
