@@ -128,7 +128,7 @@ struct BookingService {
                 return nil
             }
         }
-        try? await promoteWaitlist(slotId: booking.slotId)
+        _ = try? await promoteWaitlist(slotId: booking.slotId)
     }
 
     //waitlist
@@ -339,7 +339,7 @@ struct BookingService {
         }
 
         // the old time has free spots now, so offer them to its waitlist
-        try? await promoteWaitlist(slotId: booking.slotId)
+        _ = try? await promoteWaitlist(slotId: booking.slotId)
 
         var moved = booking
         moved.slotId = newSlotId

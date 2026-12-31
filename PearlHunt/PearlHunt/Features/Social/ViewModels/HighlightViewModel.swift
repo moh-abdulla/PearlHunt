@@ -35,7 +35,7 @@ final class F8HighlightViewModel {
     }
 
     func publish(
-        onPublish: @escaping @MainActor (String, String, [Data]) async throws -> Void,
+        onPublish: @escaping @MainActor @Sendable (String, String, [Data]) async throws -> Void,
         onSuccess: @escaping @MainActor () -> Void
     ) {
         guard valid else {

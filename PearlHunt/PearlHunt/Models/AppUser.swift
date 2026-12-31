@@ -5,7 +5,7 @@ import FirebaseFirestore
 /// Named `AppUser` so it doesn't clash with Firebase's own `User` type.
 /// Only the fields every feature needs are here — add your own fields when your feature needs them.
 /// New fields are optional, so older profiles still load.
-nonisolated struct AppUser: Identifiable, Codable, Hashable {
+struct AppUser: Identifiable, Codable, Hashable {
     @DocumentID var id: String?          // the Firebase Auth uid
     var fullName: String
     var email: String

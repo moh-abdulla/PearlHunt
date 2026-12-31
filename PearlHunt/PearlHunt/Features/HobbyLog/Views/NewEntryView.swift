@@ -129,16 +129,19 @@ struct NewEntryView: View {
     }
 
     private var photoSection: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        let isLoadingPhoto = viewModel.isLoadingPhoto
+        let photoData = viewModel.photoData
+        let existingPhotoURL = viewModel.existingPhotoURL
+        return VStack(alignment: .leading, spacing: 6) {
             PhotosPicker(selection: $viewModel.photoItem, matching: .images) {
                 ZStack {
-                    if viewModel.isLoadingPhoto {
+                    if isLoadingPhoto {
                         ProgressView()
-                    } else if let data = viewModel.photoData, let image = UIImage(data: data) {
+                    } else if let data = photoData, let image = UIImage(data: data) {
                         Image(uiImage: image)
                             .resizable()
                             .scaledToFill()
-                    } else if let urlString = viewModel.existingPhotoURL, let url = URL(string: urlString) {
+                    } else if let urlString = existingPhotoURL, let url = URL(string: urlString) {
                         // the photo the entry already has
                         AsyncImage(url: url) { image in
                             image.resizable().scaledToFill()

@@ -9,7 +9,7 @@ struct F8HighlightView: View {
 
     @Environment(\.dismiss) private var dismiss
 
-    let onPublish: @MainActor (String, String, [Data]) async throws -> Void
+    let onPublish: @MainActor @Sendable (String, String, [Data]) async throws -> Void
 
     @State private var model = F8HighlightViewModel()
 
@@ -223,7 +223,9 @@ struct F8HighlightView: View {
                 title: model.publishing ? "Publishing..." : "Publish highlight"
             ) {
 
-                model.publish(onPublish: onPublish) {
+                model.publish(onPublish: { [onPublish] event, caption, photos in
+                    try await onPublish(event, caption, photos)
+                }) {
                     dismiss()
                 }
             }

@@ -42,14 +42,14 @@ final class BlockList {
         self.uid = uid
 
         listener = service.listenToBlockedIds(of: uid) { [weak self] ids in
-            Task { @MainActor in
+            Task { @MainActor [weak self] in
                 guard let self, self.uid == uid else { return }
                 self.profileIds = ids
             }
         }
 
         friendshipListener = service.listenToFriendshipBlocks(of: uid) { [weak self] ids in
-            Task { @MainActor in
+            Task { @MainActor [weak self] in
                 guard let self, self.uid == uid else { return }
                 self.relationshipIds = ids
             }

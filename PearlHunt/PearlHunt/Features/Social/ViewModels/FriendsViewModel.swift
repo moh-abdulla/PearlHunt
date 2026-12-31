@@ -194,7 +194,7 @@ final class F8FriendsViewModel {
             createdAt: .now
         )
 
-        perform { [self] in
+        perform {
 
             if await BlockService().hasBlocked(userId: person.id, target: senderID) {
                 return "User unavailable."
@@ -223,7 +223,7 @@ final class F8FriendsViewModel {
             return
         }
 
-        perform { [self] in
+        perform {
 
             if accept {
 

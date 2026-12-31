@@ -39,10 +39,11 @@ struct ProfileSetupView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: PHSpacing.m) {
                 // Photo
+                let photo = draft.photo
                 PhotosPicker(selection: $photoItem, matching: .images) {
                     VStack(spacing: PHSpacing.xs) {
                         Group {
-                            if let photo = draft.photo {
+                            if let photo {
                                 Image(uiImage: photo).resizable().scaledToFill()
                             } else {
                                 Image(systemName: "camera")
@@ -53,7 +54,7 @@ struct ProfileSetupView: View {
                         .frame(width: 88, height: 88)
                         .background(Color.phSand, in: Circle())
                         .clipShape(Circle())
-                        Text(draft.photo == nil ? "Add photo" : "Change photo")
+                        Text(photo == nil ? "Add photo" : "Change photo")
                             .font(.phCallout)
                             .foregroundStyle(Color.phBrand)
                     }
