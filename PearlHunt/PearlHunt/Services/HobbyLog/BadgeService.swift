@@ -8,19 +8,24 @@ struct BadgeService {
     private var userBadges: CollectionReference { db.collection(FirestoreCollections.userBadges) }
 
     // active means the badges the user has now.
-    // and everGiven means every badge they've ever had, so one an admin took away isn't given back automatically
-    func fetchAwards(userId: String) async throws -> (active: Set<String>, everGiven: Set<String>) {
+    // and everGiven means every badge they've ever had, so one an admin took away isn't given back automatically.
+    // byAdmin is the active badges an admin gave by hand, which don't depend on the hobby log
+    func fetchAwards(userId: String) async throws -> (active: Set<String>, everGiven: Set<String>, byAdmin: Set<String>) {
         let snapshot = try await userBadges.whereField("userId", isEqualTo: userId).getDocuments()
         var active: Set<String> = []
         var everGiven: Set<String> = []
+        var byAdmin: Set<String> = []
         for document in snapshot.documents {
             guard let badgeId = document.data()["badgeId"] as? String else { continue }
             everGiven.insert(badgeId)
             if document.data()["isActive"] as? Bool == true {
                 active.insert(badgeId)
+                if document.data()["awardedBy"] as? String != "hobbyLog" {
+                    byAdmin.insert(badgeId)
+                }
             }
         }
-        return (active, everGiven)
+        return (active, everGiven, byAdmin)
     }
 
     func award(_ badges: [AchievementBadge], to userId: String) async throws {

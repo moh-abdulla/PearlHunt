@@ -43,6 +43,8 @@ final class HobbyLogViewModel {
     // badges the user has now, and every badge they've ever been given
     private(set) var earnedBadgeIds: Set<String> = []
     private var everGivenBadgeIds: Set<String> = []
+    // badges an admin gave by hand, shown as earned whatever the entries say
+    private var adminBadgeIds: Set<String> = []
     // badges are only given out once we know which ones the user already has
     private var hasLoadedAwards = false
     // set when saving an entry earns new badges, shows the "New badge!" sheet
@@ -75,6 +77,7 @@ final class HobbyLogViewModel {
         guard let awards = try? await badgeService.fetchAwards(userId: userId) else { return }
         earnedBadgeIds = awards.active
         everGivenBadgeIds = awards.everGiven
+        adminBadgeIds = awards.byAdmin
         hasLoadedAwards = true
     }
 
@@ -99,7 +102,8 @@ final class HobbyLogViewModel {
         }
     }
 
-    // badges stay once earned, even if the entries behind them are deleted later
+    // a badge the hobby log gave locks again if the entries behind it are deleted,
+    // and comes back without a new popup if they qualify again
     func delete(_ entry: HobbyEntry) async {
         errorMessage = nil
         do {
@@ -134,8 +138,11 @@ final class HobbyLogViewModel {
         }
     }
 
+    // a saved badge only counts if the entries still qualify for it, so On a Roll
+    // can't show as earned with no week streak behind it. admin badges always count
     func isEarned(_ badge: AchievementBadge) -> Bool {
-        earnedBadgeIds.contains(badge.id)
+        guard earnedBadgeIds.contains(badge.id) else { return false }
+        return adminBadgeIds.contains(badge.id) || badge.isEarned(stats)
     }
 
     var stats: HobbyStats {
