@@ -80,6 +80,9 @@ struct BookingReceiptView: View {
             HStack {
                 Text("Receipt").phOverline()
                 Spacer()
+                if booking.status == .confirmed, booking.rescheduledAt != nil {
+                    TagView("Rescheduled", tone: .info)
+                }
                 TagView(statusLabel, tone: statusTone)
             }
             Text(booking.reference)

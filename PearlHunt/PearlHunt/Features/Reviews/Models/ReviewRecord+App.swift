@@ -8,7 +8,8 @@ extension ReviewListing {
     init?(listing: Listing) {
         guard let id = listing.id else { return nil }
         self.init(id: id, providerID: listing.providerId,
-                  title: listing.title, providerName: listing.providerName)
+                  title: listing.title, providerName: listing.providerName,
+                  reviewCount: listing.reviewCount)
     }
 }
 

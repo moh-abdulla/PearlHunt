@@ -158,7 +158,7 @@ struct MyBookingCard: View {
 
                 Spacer(minLength: 0)
 
-                TagView(booking.status.label, tone: statusTone)
+                TagView(booking.statusLabel, tone: statusTone)
             }
 
             actions

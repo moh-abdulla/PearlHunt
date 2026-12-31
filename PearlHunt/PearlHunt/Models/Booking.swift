@@ -73,6 +73,12 @@ struct Booking: Identifiable, Codable, Hashable {
         status == .confirmed && moveResponse == .waiting && startDate > .now
     }
 
+    // the tag on the booking: a moved booking stays "confirmed" in the database,
+    // so it's shown as Rescheduled here
+    var statusLabel: String {
+        status == .confirmed && rescheduledAt != nil ? "Rescheduled" : status.label
+    }
+
     // the free cancellation hour counts from here
     var confirmedTime: Date {
         confirmedAt ?? createdAt
