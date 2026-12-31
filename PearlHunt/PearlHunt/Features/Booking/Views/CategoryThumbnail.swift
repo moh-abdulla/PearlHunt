@@ -22,6 +22,10 @@ struct CategoryThumbnail: View {
     }
 
     static func style(for category: String) -> (symbol: String, top: UInt32, bottom: UInt32, ink: UInt32) {
+        // the app's own categories look the same as on the listings, so painting and calligraphy get their own icons
+        if let known = ActivityCategory(rawValue: category) {
+            return (known.symbol, known.palette.top, known.palette.bottom, known.palette.ink)
+        }
         let name = category.lowercased()
         if name.contains("pottery") {
             return ("cup.and.saucer.fill", 0xF3D9C7, 0xE2A988, 0x8C4A2F)

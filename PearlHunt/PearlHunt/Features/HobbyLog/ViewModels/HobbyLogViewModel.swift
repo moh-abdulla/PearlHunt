@@ -43,6 +43,8 @@ final class HobbyLogViewModel {
     // badges the user has now, and every badge they've ever been given
     private(set) var earnedBadgeIds: Set<String> = []
     private var everGivenBadgeIds: Set<String> = []
+    // badges are only given out once we know which ones the user already has
+    private var hasLoadedAwards = false
     // set when saving an entry earns new badges, shows the "New badge!" sheet
     var newBadges: [AchievementBadge] = []
 
@@ -64,12 +66,16 @@ final class HobbyLogViewModel {
             return
         }
 
-        if let awards = try? await badgeService.fetchAwards(userId: userId) {
-            earnedBadgeIds = awards.active
-            everGivenBadgeIds = awards.everGiven
-        }
+        await loadAwards(userId: userId)
         // this also catches badges earned somewhere else, like Add to log on My bookings
         await checkBadges(userId: userId)
+    }
+
+    private func loadAwards(userId: String) async {
+        guard let awards = try? await badgeService.fetchAwards(userId: userId) else { return }
+        earnedBadgeIds = awards.active
+        everGivenBadgeIds = awards.everGiven
+        hasLoadedAwards = true
     }
 
     // this is called after the new entry screen saves, so the list updates without reloading
@@ -83,17 +89,23 @@ final class HobbyLogViewModel {
         guard let index = entries.firstIndex(where: { $0.id == entry.id }) else { return }
         entries[index] = entry
         entries.sort { $0.date > $1.date }
+        resetCategoryIfEmpty()
+    }
+
+    // if that was the last entry in the chosen category, go back to All
+    private func resetCategoryIfEmpty() {
+        if let selectedCategory, !categories.contains(selectedCategory) {
+            self.selectedCategory = nil
+        }
     }
 
     // badges stay once earned, even if the entries behind them are deleted later
     func delete(_ entry: HobbyEntry) async {
+        errorMessage = nil
         do {
             try await service.deleteEntry(entry)
             entries.removeAll { $0.id == entry.id }
-            // if that was the last entry in the chosen category, go back to All
-            if let selectedCategory, !categories.contains(selectedCategory) {
-                self.selectedCategory = nil
-            }
+            resetCategoryIfEmpty()
         } catch {
             errorMessage = "Couldn't delete the entry. \(error.localizedDescription)"
         }
@@ -102,6 +114,8 @@ final class HobbyLogViewModel {
     // gives any badge the entries now qualify for. a badge an admin took away isn't given back
     func checkBadges(userId: String?) async {
         guard let userId else { return }
+        if !hasLoadedAwards { await loadAwards(userId: userId) }
+        guard hasLoadedAwards else { return }
         let stats = self.stats
         let earnedNow = AchievementBadge.allCases.filter {
             $0.isEarned(stats) && !everGivenBadgeIds.contains($0.id)
@@ -161,6 +175,9 @@ final class HobbyLogViewModel {
     var categoryCount: Int { categories.count }
 
     var weekStreak: Int { stats.currentWeekStreak }
+
+    // the On a Roll badge uses this one, so it's shown when it's higher than the current streak
+    var bestWeekStreak: Int { stats.longestWeekStreak }
 
     var earnedCount: Int {
         AchievementBadge.allCases.filter(isEarned).count

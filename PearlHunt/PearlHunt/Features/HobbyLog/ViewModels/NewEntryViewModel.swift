@@ -19,6 +19,13 @@ final class NewEntryViewModel {
     var photoError: String?
     var errorMessage: String?
     private(set) var isSaving = false
+    private(set) var isLoadingPhoto = false
+    private var hasLoadedDefault = false
+
+    // what the form started with, to know if there's something to lose when they tap Cancel
+    private let startTitle: String
+    private let startNotes: String
+    private let startPhotoURL: String?
 
     private let service = HobbyLogService()
     private let maxPhotoBytes = 10_000_000
@@ -34,11 +41,17 @@ final class NewEntryViewModel {
     init() {
         existingEntry = nil
         bookingId = nil
+        startTitle = ""
+        startNotes = ""
+        startPhotoURL = nil
     }
 
     init(editing entry: HobbyEntry) {
         existingEntry = entry
         bookingId = entry.bookingId
+        startTitle = entry.title
+        startNotes = entry.notes
+        startPhotoURL = entry.photoURL
         title = entry.title
         category = entry.category
         date = entry.date
@@ -51,6 +64,9 @@ final class NewEntryViewModel {
     init(booking: Booking) {
         existingEntry = nil
         bookingId = booking.id
+        startTitle = booking.activityTitle
+        startNotes = ""
+        startPhotoURL = nil
         title = booking.activityTitle
         category = HobbyEntry.categories.contains(booking.activityCategory)
             ? booking.activityCategory : HobbyEntry.categories[0]
@@ -62,14 +78,38 @@ final class NewEntryViewModel {
         existingEntry != nil
     }
 
+    var hasUnsavedChanges: Bool {
+        title != startTitle || notes != startNotes || photoItem != nil || existingPhotoURL != startPhotoURL
+    }
+
+    // new entries start with the visibility picked in Settings > Privacy & visibility (F5).
+    // it's left alone if they've already changed it here
+    func loadDefaultVisibility(userId: String?) async {
+        guard !isEditing, !hasLoadedDefault, let userId else { return }
+        hasLoadedDefault = true
+        let before = visibility
+        let privacy = await UserService().preferences(uid: userId, group: "privacy")
+        guard visibility == before,
+              let saved = privacy["hobbyLogDefault"] as? String,
+              let choice = EntryVisibility(privacySetting: saved) else { return }
+        visibility = choice
+    }
+
     // it loads the picked photo and shrinks it to a jpeg before the upload
     func loadPhoto() async {
         photoError = nil
-        guard let photoItem else {
+        guard let picked = photoItem else {
             photoData = nil
+            isLoadingPhoto = false
             return
         }
-        guard let raw = try? await photoItem.loadTransferable(type: Data.self) else {
+        isLoadingPhoto = true
+        let raw = try? await picked.loadTransferable(type: Data.self)
+        // they picked another photo or removed it while this one was loading
+        guard picked == photoItem else { return }
+        isLoadingPhoto = false
+        guard let raw else {
+            photoData = nil
             photoError = "Couldn't load that photo. Try another one."
             return
         }
@@ -139,8 +179,14 @@ final class NewEntryViewModel {
     }
 
     private func validate() -> Bool {
-        titleError = title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            ? "Give your entry a title." : nil
+        let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmedTitle.isEmpty {
+            titleError = "Give your entry a title."
+        } else if trimmedTitle.count > HobbyEntry.titleLimit {
+            titleError = "The title must be \(HobbyEntry.titleLimit) characters or less."
+        } else {
+            titleError = nil
+        }
         notesError = notes.count > HobbyEntry.notesLimit
             ? "Notes must be \(HobbyEntry.notesLimit) characters or less." : nil
         return titleError == nil && notesError == nil && photoError == nil
