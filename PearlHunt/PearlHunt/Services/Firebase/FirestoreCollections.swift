@@ -6,6 +6,10 @@ enum FirestoreCollections {
     static let friendships = "friendships"   // F8
     static let communityPosts = "communityPosts"   // F8
     static let users = "users"
+    static let events = "events"                    // F10 Events
+    static let badges = "badges"                    // F9 Badges
+    static let userBadges = "userBadges"            // F9 Badges - user
+    static let auditLogs = "auditLogs"              // F9 & F10 Audit Logs
     static let listings = "listings"                // F2 · Listing
     static let timeSlots = "timeSlots"              // F2 · ListingSlot, booked by F4
     static let listingStats = "listingStats"        // F1 · ListingStats, written only by Cloud Functions
@@ -17,6 +21,4 @@ enum FirestoreCollections {
     static let reviews = "reviews"                  // F7 · reviews/{listingID}/entries/{authorID}
     static let reviewReports = "reviewReports"      // F7 · reviewReports/{listingID}/entries/{reportID}
     static let hobbyEntries = "hobbyEntries"        // F4 · HobbyEntry
-    static let badges = "badges"                    // F9 Badges
-    static let userBadges = "userBadges"            // F9 Badges - user
 }

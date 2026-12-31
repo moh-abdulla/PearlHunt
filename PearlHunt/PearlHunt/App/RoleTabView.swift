@@ -115,15 +115,16 @@ struct AdminTabs: View {
     var body: some View {
         TabView {
             Tab("Home", systemImage: "chart.bar") { AdminHomeView().phTabContent(sizeClass) }
-            Tab("Listings", systemImage: "list.bullet.rectangle") { TabPlaceholder(title: "Listings", systemImage: "list.bullet.rectangle").phTabContent(sizeClass) }
-            Tab("Reports", systemImage: "flag") { ReviewReportsAdminView().phTabContent(sizeClass) }   // F7 reported reviews and replies
-            Tab("Users", systemImage: "person.3") { TabPlaceholder(title: "Users", systemImage: "person.3").phTabContent(sizeClass) }
-            Tab("Log", systemImage: "clock.arrow.circlepath") { TabPlaceholder(title: "Log", systemImage: "clock.arrow.circlepath").phTabContent(sizeClass) }
+            Tab("Listings", systemImage: "list.bullet.rectangle") { AdminHomeView(startPage: .listings).phTabContent(sizeClass) }
+            Tab("Reports", systemImage: "flag") { AdminReportsHomeView().phTabContent(sizeClass) }   // F7 review reports + listing reports
+            Tab("Users", systemImage: "person.3") { AdminUserDirectoryView().phTabContent(sizeClass) }
+            Tab("Log", systemImage: "doc.text") { AdminHomeView(startPage: .log).phTabContent(sizeClass) }
         }
         .phBottomTabBar()
         .tint(.phBrand)
     }
 }
+
 
 #Preview("Explorer") { RoleTabView(role: .explorer).environment(SessionStore()) }
 #Preview("Admin") { RoleTabView(role: .admin).environment(SessionStore()) }
