@@ -246,8 +246,9 @@ enum ExplorerCatalog {
         return calendar
     }()
 
-    /// How far ahead sample sessions are published.
-    static let sessionDays = 42
+    /// How far ahead sample sessions are published. Three weeks, the same window Discover reads:
+    /// every session is a Firestore document, so more weeks only cost reads on the booking screen.
+    static let sessionDays = 21
 
     /// "catalog_pottery-for-beginners_20270104_1800": the same session always gets the same id,
     /// so missing sessions can be topped up without touching ones that already have bookings.
